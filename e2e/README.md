@@ -104,6 +104,28 @@ Chaque test ou hook en échec laisse un dossier
   `dev.poutoo.atlas.e2e` ; les passphrases d'Atlas ne sont jamais lues. La clé
   SSH de test n'a d'ailleurs pas de passphrase (`e2e/.cache/ssh/`) : rien n'est
   écrit dans le trousseau.
+- Clavier du poste : la fenêtre de test s'ouvre sans prendre le focus
+  (`"focus": false` dans `tauri.e2e.conf.json`, la fenêtre étant redéfinie en
+  entier). WebDriver tape dans la page sans passer par le clavier du système ;
+  ce que l'on tape ailleurs pendant les tests ne doit pas y arriver. Ne pas
+  cliquer dans la fenêtre de test pendant une exécution : elle prendrait alors
+  les frappes.
+
+## Échecs intermittents connus
+
+- **j12/05, 7 novembre 2026** : « BOM conservé » (bandeau jamais
+  « ENREGISTRÉ À ») dans une suite complète, puis une fois sur vingt
+  lancements de j12/05 seul, « droits conservés » (curseur jamais placé au
+  début du texte). La capture du second montre `éé&éééééééA=1` en tête de
+  `droits.conf` dans l'éditeur, fichier intact sur la cible : des frappes
+  hors de WebDriver, pendant `openEditor` qui n'en envoie aucune. `é` et `&`
+  sont les touches 2 et 1 d'un clavier AZERTY, que WebDriver ne produit pas (il
+  écrit bien `2` au test précédent). Cause retenue : des frappes du poste
+  (une autre application était au premier plan) arrivées dans la fenêtre de
+  test, qui prenait le focus à chaque lancement. Corrigé par l'ouverture sans
+  focus ; après correction, aucune fenêtre de test au premier plan relevée
+  pendant les specs du jalon 12. Si cela revient : la capture d'échec montre
+  le texte de l'éditeur et les octets du fichier.
 
 ## Projets compose (jalon 11)
 
