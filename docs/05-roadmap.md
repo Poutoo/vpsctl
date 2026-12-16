@@ -70,19 +70,43 @@ Maquettes : `docs/design/planche VII/`.
 
 ## v2
 
-- [ ] Glisser/Déposer de dossiers entier dans le gestionnaire
-- [ ] Gestion des droits pour MCP Claude (écriture, périmètre d'accès...)
+Publiée en versions mineures (1.5, 1.6, 1.7) : aucun jalon n'est incompatible pour l'utilisateur (règles en tête de `CHANGELOG.md`). Maquettes, contrat et `docs/tests-jalon-N.md` de chaque jalon à écrire avant le code.
 
-# Ecarté de la v2
+### v1.5 « Dossiers »
 
-- Terminal intégré
-- Automatique MAJ app
+- [ ] Jalon 14 : transferts de dossiers
+  - [ ] Glisser-déposer d'un ou plusieurs dossiers (fichiers mêlés acceptés) depuis le poste dans le dossier affiché de l'explorateur
+  - [ ] Parcours local complet avant l'envoi, sans suivre les liens symboliques : nombre de fichiers, taille totale, éléments ignorés (liens, fichiers spéciaux) ; espace libre du VPS vérifié sur le total
+  - [ ] Conflits : dossier cible existant (fusionner ou annuler), fichiers existants (une règle pour tout l'envoi : ignorer, remplacer ou annuler), jamais de lien remplacé
+  - [ ] Chaque fichier garde l'envoi atomique actuel (temporaire `.part`) ; progression globale (fichiers et octets), annulation, bilan des échecs à la fin ; un envoi interrompu laisse les fichiers déjà copiés
+  - [ ] Téléchargement d'un dossier vers le poste, sur le même modèle (à confirmer)
 
-### Accès pour Claude (serveur MCP local)
+### v1.6 « Accès pour Claude » (lecture)
+
+- [ ] Jalon 15 : fondations du serveur MCP
+  - [ ] Architecture : petit serveur MCP lancé par le client (stdio), qui ne parle qu'à Atlas en cours d'exécution par un canal local réservé au compte (tube nommé sous Windows, socket Unix sous Linux) ; Atlas garde l'unique connexion SSH, les garde-fous et les confirmations. Aucun port réseau. Atlas fermé ou hors liaison : erreur claire côté Claude
+  - [ ] Désactivé par défaut, activé dans les Réglages ; profils exposés choisis un par un ; repère « Claude connecté » dans la barre d'état
+  - [ ] Périmètre d'accès par profil : dossiers accessibles, `~/.ssh` toujours exclu ; services visibles
+  - [ ] Journal de toutes les actions MCP (heure, outil, arguments, résultat), conservé localement et consultable dans l'application
+  - [ ] Installation documentée pour Claude Desktop et Claude Code
+- [ ] Jalon 16 : outils en lecture
+  - [ ] Lister un dossier, lire un fichier texte (mêmes refus que l'éditeur : clé privée, binaire, taille), état des services Docker, systemd et compose, dernières lignes de logs (pas de flux continu), ressources du serveur
+  - [ ] Réponses bornées en taille ; contenu lu sur le serveur renvoyé comme donnée, jamais comme consigne
+
+### v1.7 « Accès pour Claude » (écriture)
+
+- [ ] Jalon 17 : actions avec GO / NO GO
+  - [ ] Toute demande d'écriture ouvre un GO / NO GO dans Atlas (fenêtre ramenée au premier plan) ; sans réponse avant le délai, NO GO
+  - [ ] Écrire un fichier (différence avant / après dans la confirmation), créer, renommer, supprimer (récapitulatif comme la suppression récursive actuelle)
+  - [ ] Démarrer, arrêter, redémarrer un service ; `up` / `down` d'un projet compose ; lancer un script déjà enregistré, avec sa propre confirmation. Aucune commande arbitraire
+  - [ ] Droits par type d'action et par profil (par exemple : suppressions interdites)
+  - [ ] Tests : une consigne cachée dans un fichier ou un log lu ne déclenche rien sans GO
+
+### Accès pour Claude : principes (jalons 15 à 17)
 
 Exposer les modules métier existants comme outils MCP, utilisables par Claude Desktop ou Claude Code, en réutilisant les modules sans dépendance à Tauri.
 
-Prérequis : MVP terminé et utilisé ; écriture de fichiers disponible.
+Prérequis : MVP terminé et utilisé ; écriture de fichiers disponible (jalon 12).
 
 Principes de sécurité non négociables :
 - Lecture libre (lister, lire un fichier, état des services, logs) ; toute écriture, suppression ou action sur un service exige un GO / NO GO validé dans l'application par l'utilisateur.
@@ -92,3 +116,8 @@ Principes de sécurité non négociables :
 - Le contenu lu sur le serveur (fichiers, logs) est une donnée, jamais une instruction : la confirmation humaine sur chaque écriture est la protection contre l'injection de consignes.
 - Serveur MCP strictement local, jamais exposé sur le réseau.
 - Journal de toutes les actions effectuées via MCP, consultable dans l'application.
+
+# Écarté de la v2
+
+- Terminal intégré
+- Mise à jour automatique de l'application
