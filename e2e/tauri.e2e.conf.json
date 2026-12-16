@@ -18,6 +18,17 @@
         "decorations": false,
         "focus": false
       }
-    ]
+    ],
+    "security": {
+      "capabilities": [
+        "default",
+        {
+          "identifier": "e2e-glisser-deposer",
+          "description": "Build de test seul : les specs du jalon 14 émettent l'événement de dépôt de Tauri (le geste du système n'est pas pilotable par WebDriver).",
+          "windows": ["main"],
+          "permissions": ["core:event:allow-emit-to"]
+        }
+      ]
+    }
   }
 }

@@ -55,7 +55,10 @@ liées au code modifié :
   `src/stores/compose*.ts`), jalon 12 pour l'éditeur et l'explorateur
   (`src-tauri/src/editor/`, `src-tauri/src/sftp/`, `src/stores/editor.ts`,
   `src/stores/files.ts`), jalon 13 pour les ressources
-  (`src-tauri/src/resources/`, `src/stores/resources.ts`) ;
+  (`src-tauri/src/resources/`, `src/stores/resources.ts`), jalon 14 pour le
+  dépôt et le panneau des transferts (`src-tauri/src/sftp/drop/`,
+  `src-tauri/src/sftp/transfer.rs`, `src/stores/drop.ts`,
+  `src/stores/transfers.ts`, `src/components/features/TransferPanel.vue`) ;
 - toute spec modifiée.
 
 Code sans spec E2E (parties des jalons 1 à 10 non citées ci-dessus) : rien à
@@ -176,6 +179,21 @@ un disque du serveur, avec l'occupation du disque de Windows. Le seul vrai
 disque de la cible est le volume `docker-data`, monté sur `/var/lib/docker` :
 c'est le point de montage de la racine Docker.
 
+## Dépôt de fichiers et de dossiers (jalon 14)
+
+WebDriver ne produit pas le glisser du système : `support/drop.ts` émet
+l'événement de dépôt de Tauri (`tauri://drag-enter|over|drop|leave`, chemins
+et position physique) vers la fenêtre, comme le fait Tauri. Seul le build de
+test a la permission d'émettre (`core:event:allow-emit-to`, capacité ajoutée
+par `tauri.e2e.conf.json`) ; l'application livrée ne l'a pas.
+
+`seedLocal()` recrée sur le poste `e2e/.cache/depot-test/` (section 0 de
+`docs/tests-jalon-14.md`, comptes réduits) : le lien vers un dossier est une
+jonction (sans le mode développeur de Windows), l'élément illisible un fichier
+dont la lecture est refusée par une ACL. `monorepo/` (5 001 fichiers) est
+gardé d'un lancement à l'autre. `seedRemote()` recrée `~/app` et `~/depot`
+dans la cible.
+
 ## Écarts avec le test manuel
 
 - « Up long avec téléchargement » : projet `slow` (attente d'un healthcheck de
@@ -202,3 +220,9 @@ c'est le point de montage de la racine Docker.
   `docs/tests-jalon-13.md` : CPU, mémoire, charge et réseau indisponibles (le
   noyau fournit toujours leurs fichiers), la fenêtre réduite et tout le rendu
   sous Linux.
+- Jalon 14 : `urbanflow-assets` réduit à 29 fichiers ; dossier non
+  inscriptible `~/app/releases` (de root) ; cible supprimée avant l'analyse
+  plutôt que pendant. Plus de 100 000 éléments : couvert par le test Rust
+  `too_many_entries_are_refused`. Restent manuels, avec leur raison : le geste
+  réel du système, le disque plein, le fichier modifié pendant son envoi, le
+  temporaire laissé par une coupure et le rendu sous Linux.

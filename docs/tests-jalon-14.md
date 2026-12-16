@@ -66,7 +66,7 @@ Pour les échecs de droits, placer quelques fichiers de `js/` dans un sous-dossi
 
 - [ ] Déposer `urbanflow-assets`, `rapport-2026-10.pdf` et `notes.md` dans `~/depot` : fenêtre « Analyse de 3 éléments… », phase « Parcours local » puis « Vérification sur le serveur », compteur d'éléments examinés (maquette `analyse`).
 - [ ] Échap ou « Annuler l'analyse » : la fenêtre se ferme, rien n'est envoyé, rien n'a changé sur le serveur.
-- [ ] Dossier de plus de 100 000 éléments : refus « Plus de 100 000 éléments… », rien n'est envoyé.
+- [ ] Dossier de plus de 100 000 éléments : refus « Plus de 100 000 éléments… », rien n'est envoyé (E2E : couvert par le test Rust `too_many_entries_are_refused`, 100 000 fichiers étant trop longs à créer).
 - [ ] Dossier cible supprimé sur le serveur pendant l'analyse : refus, rien n'est envoyé.
 
 ## 4. Synthèse sans conflit
@@ -114,7 +114,7 @@ Pour les échecs de droits, placer quelques fichiers de `js/` dans un sous-dossi
 
 - [ ] Couper la liaison pendant un dépôt (pare-feu, ou arrêt du conteneur de la cible) : lignes « SUSPENDU », en-tête « FILE SUSPENDUE · Liaison perdue à HH:MM:SS. Rien ne repart seul » (maquette `liaison-perdue`).
 - [ ] « Reprendre la file » inactif tant que la liaison n'est pas rétablie. Après reconnexion : nouvelle analyse, puis envoi des seuls fichiers non confirmés ; arborescence finale complète, aucun fichier envoyé deux fois avec « Ignorer ».
-- [ ] Un temporaire `.part` laissé par la coupure est signalé comme résidu dans l'explorateur.
+- [ ] **Manuel** (il n'en reste un que si la coupure tombe pendant l'écriture d'un fichier) : un temporaire `.part` laissé par la coupure est signalé comme résidu dans l'explorateur.
 
 ## 11. Rendu
 
