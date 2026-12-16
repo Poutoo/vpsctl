@@ -189,7 +189,7 @@ drop_target(path: string): DropTarget
 drop_scan(localPaths: string[], remoteDir: string, onProgress: Channel<ScanProgress>): string  // scanId
 drop_scan_cancel(scanId: string): void
 drop_send(scanId: string, item: string, existing: ExistingPolicy, only: string[] | null,
-          onProgress: Channel<DropProgress>): string                                           // transferId
+          exclude: string[], onProgress: Channel<DropProgress>): string                        // transferId
 drop_forget(scanId: string): void
 
 interface DropTarget {
@@ -210,25 +210,27 @@ type ScanProgress =
 interface DropPlan {
   scanId: string
   target: string                  // dossier distant de destination
-  items: DropItem[]               // éléments déposés, dans l'ordre du dépôt
-  files: number; dirs: number; bytes: number   // à envoyer, ignorés et refusés exclus
+  dropped: number                 // éléments déposés, refusés compris
+  items: DropItem[]               // éléments avec quelque chose à envoyer, dans l'ordre du dépôt
+  files: number; dirs: number; bytes: number   // à envoyer, ignorés et refusés exclus ; dirs compte chaque élément dossier
   ignored: IgnoredGroup[]         // non envoyés, côté poste
   refused: Refused[]              // non envoyés, côté serveur
-  existing: Existing[]            // fichiers déjà présents sur le serveur
+  existing: DropExisting[]        // fichiers déjà présents sur le serveur
   freeBytes: number | null        // statvfs@openssh.com, si le serveur le propose
   large: boolean                  // plus de 5 000 fichiers
   ssh: boolean                    // destination sous ~/.ssh
 }
 
-interface DropItem { name: string; kind: "dir" | "file"; files: number; dirs: number; bytes: number; merge: boolean }
+interface DropItem { name: string; kind: DropItemKind; files: number; dirs: number; bytes: number; merge: boolean }  // dirs : sous-dossiers
+type DropItemKind = "dir" | "file"
 interface IgnoredGroup { reason: "symlink" | "unreadable" | "special"; count: number; example: string }
-interface Refused { path: string; reason: "typeConflict" | "symlinkOnServer" | "authorizedKeys" }
-interface Existing { path: string; local: { size: number; modified: number | null }; remote: { size: number; modified: number | null } }
+interface Refused { path: string; dir: boolean; reason: "typeConflict" | "symlinkOnServer" | "authorizedKeys" }  // dir : élément local
+interface DropExisting { path: string; local: { size: number; modified: number | null }; remote: { size: number; modified: number | null } }
 type ExistingPolicy = "skip" | "replace"
 
 type DropProgress =
   | { type: "progress"; filesDone: number; filesTotal: number; bytesDone: number; bytesTotal: number;
-      groups: DropGroup[] }       // au plus un événement toutes les 200 ms
+      groups: DropGroup[]; confirmed: string[] }  // au plus un événement toutes les 200 ms
   | { type: "done"; sent: number; skipped: number; failures: DropFailure[] }
   | { type: "cancelled"; sent: number; failures: DropFailure[] }
   | { type: "error"; error: AppError; sent: number; failures: DropFailure[] }
@@ -237,7 +239,7 @@ interface DropGroup { name: string; done: number; total: number; failed: number 
 interface DropFailure { path: string; reason: "permissionDenied" | "changed" | "localUnreadable" | "typeConflict" | "symlinkOnServer" | "network" | "other"; message: string | null }
 ```
 
-Chemins `path` des plans et des échecs : relatifs au dossier de destination (`urbanflow-assets/css/main.css`).
+Chemins `path` des plans et des échecs : relatifs au dossier de destination (`urbanflow-assets/css/main.css`). `confirmed` : fichiers envoyés ou ignorés comme existants depuis l'événement précédent ; un dernier `progress` les vide avant l'événement final.
 
 ### Cible du dépôt
 
@@ -265,13 +267,13 @@ Lecture seule, des deux côtés. Renvoie le `scanId` aussitôt ; l'avancement et
 
 ### Envoi (`drop_send`)
 
-- Un appel par élément déposé (`item` : son nom), qui devient une ligne de la file ; les lignes d'un même dépôt forment un lot. La file garde sa règle : un seul transfert actif à la fois. `only` : chemins à envoyer parmi ceux de l'élément (relance des échecs, reprise) ; `null` : tout.
+- Un appel par élément déposé (`item` : son nom), qui devient une ligne de la file ; les lignes d'un même dépôt forment un lot. La file garde sa règle : un seul transfert actif à la fois. `only` : chemins à envoyer parmi ceux de l'élément (relance des échecs) ; `null` : tout. `exclude` : chemins à ne pas envoyer (fichiers déjà confirmés, à la reprise) ; les dossiers sont recréés s'il le faut.
 - Dossiers créés d'abord (`mkdir`, du moins profond au plus profond ; un dossier déjà présent est réutilisé), puis fichiers, **4 en parallèle** sur la session SFTP partagée. Chaque fichier suit l'envoi atomique des transferts (temporaire `.part`, renommé à la fin ; `replace` : remplacement en trois étapes, droits conservés). Pas de vérification d'espace par fichier : elle est faite à l'analyse.
 - Juste avant chaque fichier, `lstat` de sa cible : devenue un lien, ou de type différent, échec de ce fichier (`symlinkOnServer`, `typeConflict`) ; devenue existante avec `skip`, fichier compté dans `skipped`.
-- Fichier local modifié pendant l'envoi (taille ou date relues à la fin de la lecture) : temporaire supprimé, échec `changed`.
+- Fichier local modifié depuis l'analyse (taille différente à l'ouverture) ou pendant l'envoi (taille ou date relues à la fin de la lecture) : temporaire supprimé, échec `changed`.
 - Une erreur sur un fichier (droits, fichier local illisible) n'arrête pas les autres : elle rejoint `failures`. Une erreur de transport (`Network`) arrête l'élément ; les fichiers non envoyés rejoignent `failures` (`network`) et la file est retenue, comme pour un transfert. Disque plein : l'élément s'arrête (`error` avec `InsufficientSpace`).
 - `transfer_cancel` arrête l'élément : fichiers en cours abandonnés (temporaires supprimés), fichiers déjà envoyés et dossiers créés conservés, puis `cancelled`.
-- Perte de liaison : aucun événement (`link-lost` en tient lieu), la file est suspendue. « Reprendre la file » relance l'analyse puis `drop_send` avec les seuls fichiers non confirmés.
+- Perte de liaison : aucun événement (`link-lost` en tient lieu), la file est suspendue et les plans sont oubliés. « Reprendre la file » relance l'analyse puis `drop_send` avec `exclude` = fichiers confirmés ; les existants sont alors ignorés (`skip`), un écrasement demandant un nouveau GO.
 - Ce qui est envoyé reste sur le serveur dans tous les cas : un dépôt n'est jamais défait.
 
 ## Édition de fichiers

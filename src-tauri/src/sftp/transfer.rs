@@ -12,10 +12,11 @@
 //!   complet existe toujours sous un nom : cible → `.old`, temporaire →
 //!   cible, suppression du `.old`.
 
+use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -59,9 +60,11 @@ pub type ProgressSink = Arc<dyn Fn(Progress) -> bool + Send + Sync>;
 pub type CancelSignal = oneshot::Receiver<()>;
 
 /// Fin d'un transfert qui n'a pas abouti.
-enum Stop {
+pub(crate) enum Stop {
     Cancelled,
     Failed(AppError),
+    /// Fichier local modifié pendant sa lecture (envoi avec `detect_changes`).
+    Changed,
 }
 
 impl From<AppError> for Stop {
@@ -75,6 +78,9 @@ fn final_event(outcome: Result<(), Stop>) -> Progress {
         Ok(()) => Progress::Done,
         Err(Stop::Cancelled) => Progress::Cancelled,
         Err(Stop::Failed(error)) => Progress::Error { error },
+        Err(Stop::Changed) => Progress::Error {
+            error: AppError::io("fichier local modifié pendant l'envoi"),
+        },
     }
 }
 
@@ -120,16 +126,17 @@ enum CopyError {
 /// Copie `reader` dans `writer` par blocs de `BLOCK_SIZE`, en émettant la
 /// progression. S'arrête entre deux blocs, ou pendant une lecture ou une
 /// écriture en attente, si l'annulation est demandée.
-async fn copy<R, W>(
+async fn copy<R, W, C>(
     reader: &mut R,
     writer: &mut W,
     total: u64,
-    cancel: &mut CancelSignal,
+    cancel: &mut C,
     sink: &ProgressSink,
 ) -> Result<u64, CopyError>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
+    C: Future + Unpin,
 {
     let mut buffer = vec![0_u8; BLOCK_SIZE];
     let mut transferred = 0_u64;
@@ -175,6 +182,33 @@ pub struct Upload {
     backup: String,
     size: u64,
     overwrite: bool,
+    /// Relit le fichier local à la fin de la copie : modifié entre-temps,
+    /// l'envoi échoue (`Stop::Changed`) sans toucher à la cible.
+    detect_changes: bool,
+}
+
+impl Upload {
+    /// Envoi de `local` vers `remote`, sans vérification préalable.
+    pub(crate) fn new(
+        local: PathBuf,
+        remote: &str,
+        size: u64,
+        overwrite: bool,
+        detect_changes: bool,
+    ) -> Result<Self, AppError> {
+        let (dir, name) = path::validate_item(remote)?;
+        let token = new_token();
+        Ok(Self {
+            temp: path::join(dir, &path::temp_name(name, &token, TempKind::Part)),
+            backup: path::join(dir, &path::temp_name(name, &token, TempKind::Old)),
+            dir: dir.to_owned(),
+            remote: remote.to_owned(),
+            local,
+            size,
+            overwrite,
+            detect_changes,
+        })
+    }
 }
 
 /// Vérifie un envoi : fichier local ordinaire, cible absente (ou fichier
@@ -186,7 +220,7 @@ pub async fn prepare_upload(
     remote: &str,
     overwrite: bool,
 ) -> Result<Upload, AppError> {
-    let (dir, name) = path::validate_item(remote)?;
+    let (dir, _) = path::validate_item(remote)?;
     let local = absolute_local(local)?;
     let metadata = tokio::fs::metadata(&local)
         .await
@@ -209,16 +243,7 @@ pub async fn prepare_upload(
             });
         }
     }
-    let token = new_token();
-    Ok(Upload {
-        temp: path::join(dir, &path::temp_name(name, &token, TempKind::Part)),
-        backup: path::join(dir, &path::temp_name(name, &token, TempKind::Old)),
-        dir: dir.to_owned(),
-        remote: remote.to_owned(),
-        local,
-        size,
-        overwrite,
-    })
+    Upload::new(local, remote, size, overwrite, false)
 }
 
 /// Cible d'un envoi. `Ok(true)` : un fichier ordinaire existe, à remplacer.
@@ -256,15 +281,29 @@ pub async fn run_upload<F: RemoteFs>(
     sink(final_event(outcome));
 }
 
-async fn upload_file(
+/// Copie vers un temporaire, puis le met à la place de la cible.
+pub(crate) async fn upload_file<C: Future + Unpin>(
     fs: &impl RemoteFs,
     upload: &Upload,
-    cancel: &mut CancelSignal,
+    cancel: &mut C,
     sink: &ProgressSink,
 ) -> Result<(), Stop> {
     let mut source = tokio::fs::File::open(&upload.local)
         .await
         .map_err(|e| local_error(&upload.local, &e, None))?;
+    let stamp = if upload.detect_changes {
+        let meta = source
+            .metadata()
+            .await
+            .map_err(|e| local_error(&upload.local, &e, None))?;
+        // Taille différente de celle de l'analyse : la copie serait tronquée.
+        if meta.len() != upload.size {
+            return Err(Stop::Changed);
+        }
+        Some((meta.len(), meta.modified().ok()))
+    } else {
+        None
+    };
     // Les erreurs du temporaire (caché) sont rapportées sur son dossier.
     let mut writer = fs
         .create_new(&upload.temp)
@@ -282,10 +321,18 @@ async fn upload_file(
         Ok(copied) => writer
             .shutdown()
             .await
+            .map(|()| copied)
             .map_err(|e| CopyError::Write(e, copied)),
         Err(error) => Err(error),
     };
     drop(writer);
+    drop(source);
+    if let (Some(stamp), Ok(copied)) = (stamp, &copied) {
+        if !unchanged(&upload.local, stamp, *copied).await {
+            let _ = fs.remove_file(&upload.temp).await;
+            return Err(Stop::Changed);
+        }
+    }
     if let Err(error) = copied {
         let stop = match error {
             CopyError::Cancelled => Stop::Cancelled,
@@ -303,6 +350,20 @@ async fn upload_file(
         return Err(Stop::Failed(error));
     }
     Ok(())
+}
+
+/// Le fichier local est toujours un fichier ordinaire, de la taille et de la
+/// date relevées à son ouverture, et entièrement copié.
+async fn unchanged(local: &Path, (size, modified): (u64, Option<SystemTime>), copied: u64) -> bool {
+    match tokio::fs::symlink_metadata(local).await {
+        Ok(meta) => {
+            meta.is_file()
+                && meta.len() == size
+                && meta.modified().ok() == modified
+                && copied == size
+        }
+        Err(_) => false,
+    }
 }
 
 /// Cause d'un échec d'écriture distante (le serveur ne renvoie qu'un échec
@@ -747,6 +808,43 @@ mod tests {
         assert_eq!(last(&events), "Cancelled");
         assert_eq!(fs.content("/home/deploy/f.bin").unwrap(), b"original");
         assert_eq!(remote_names(&fs, "/home/deploy"), ["f.bin"]);
+    }
+
+    #[tokio::test]
+    async fn a_file_changed_since_the_analysis_is_not_sent() {
+        let fs = MemFs::new("/home/deploy");
+        let local = LocalDir::new();
+        let source = local.file("rapport.pdf", b"version 1");
+        let upload = Upload::new(
+            PathBuf::from(&source),
+            "/home/deploy/rapport.pdf",
+            9,
+            false,
+            true,
+        )
+        .unwrap();
+        std::fs::write(&source, b"version 2, plus longue").unwrap();
+
+        let (sink, _) = recorder();
+        let result = upload_file(&*fs, &upload, &mut never_cancelled(), &sink).await;
+        assert!(matches!(result, Err(Stop::Changed)));
+        assert!(remote_names(&fs, "/home/deploy").is_empty());
+
+        // Sans détection (envoi d'un fichier seul), la même copie aboutit.
+        let unchecked = Upload::new(
+            PathBuf::from(&source),
+            "/home/deploy/rapport.pdf",
+            22,
+            false,
+            false,
+        )
+        .unwrap();
+        let sent = upload_file(&*fs, &unchecked, &mut never_cancelled(), &sink).await;
+        assert!(sent.is_ok());
+        assert_eq!(
+            fs.content("/home/deploy/rapport.pdf").unwrap(),
+            b"version 2, plus longue"
+        );
     }
 
     #[tokio::test]

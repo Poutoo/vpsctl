@@ -179,14 +179,14 @@ pub struct SaveRequest {
 }
 
 /// Compte connecté et noms des propriétaires.
-struct Identity {
-    account: Account,
+pub(crate) struct Identity {
+    pub(crate) account: Account,
     users: Users,
     groups: HashMap<u32, String>,
 }
 
 impl Identity {
-    fn ownership(&self, meta: Option<&Meta>) -> Ownership {
+    pub(crate) fn ownership(&self, meta: Option<&Meta>) -> Ownership {
         let uid = meta.and_then(|m| m.uid);
         let gid = meta.and_then(|m| m.gid);
         Ownership {
@@ -198,7 +198,7 @@ impl Identity {
     }
 }
 
-fn owned(meta: Option<&Meta>) -> Owned {
+pub(crate) fn owned(meta: Option<&Meta>) -> Owned {
     meta.map_or_else(Owned::default, |m| Owned {
         uid: m.uid,
         gid: m.gid,
@@ -226,7 +226,11 @@ async fn read_system_file(fs: &impl RemoteFs, file: &str) -> String {
     }
 }
 
-async fn identity(fs: &impl RemoteFs, user: &str, home: &str) -> Result<Identity, AppError> {
+pub(crate) async fn identity(
+    fs: &impl RemoteFs,
+    user: &str,
+    home: &str,
+) -> Result<Identity, AppError> {
     let (passwd, group) = tokio::join!(
         read_system_file(fs, "/etc/passwd"),
         read_system_file(fs, "/etc/group")

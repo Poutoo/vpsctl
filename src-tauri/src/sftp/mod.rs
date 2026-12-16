@@ -6,7 +6,8 @@
 //! - `fs` : trait `RemoteFs` et son implémentation sur la session SFTP ;
 //! - `ops` : lister, créer, renommer, supprimer ;
 //! - `walk` : parcours d'une arborescence sans suivre les liens ;
-//! - `transfer` : envoi et téléchargement par blocs.
+//! - `transfer` : envoi et téléchargement par blocs ;
+//! - `drop` : dépôt de fichiers et de dossiers du poste.
 //!
 //! Toutes les opérations passent par la session partagée de la liaison
 //! (`Connection::sftp`). Une erreur de transport l'invalide : elle est
@@ -25,6 +26,7 @@ use ts_rs::TS;
 use crate::error::{AppError, FileSide};
 use crate::ssh::Connection;
 
+pub mod drop;
 pub mod fs;
 pub mod ops;
 pub mod path;

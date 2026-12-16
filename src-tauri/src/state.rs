@@ -36,6 +36,9 @@ use crate::resources::settings::Thresholds;
 use crate::resources::{ResourceHub, ResourceUpdate, UpdateSink};
 use crate::scripts::{self, LastRunRecorder, Script, ScriptParser, ScriptStore};
 use crate::secrets::Keyring;
+use crate::sftp::drop::{
+    self as deposit, DropSink, DropStore, DropTarget, ExistingPolicy, ScanProgress, ScanSink,
+};
 use crate::sftp::fs::SftpFs;
 use crate::sftp::transfer::{self, CancelSignal, Progress, ProgressSink};
 use crate::ssh::link::{now_millis, LinkTiming, LossCause, LossSignal};
@@ -172,6 +175,8 @@ pub struct AppState {
     stream_start: tokio::sync::Mutex<()>,
     /// Transferts en cours. Un transfert terminé s'en retire.
     transfers: StreamRegistry,
+    /// Analyses de dépôt en cours et plans gardés pour leurs envois.
+    drops: Arc<DropStore>,
     /// Phase de la liaison (« En liaison » ou « Au sol ») et son début,
     /// suivie par la présence Discord.
     phase: Arc<watch::Sender<PhaseState>>,
@@ -202,6 +207,7 @@ impl AppState {
             streams: Arc::new(Mutex::new(HashMap::new())),
             stream_start: tokio::sync::Mutex::new(()),
             transfers: Arc::new(Mutex::new(HashMap::new())),
+            drops: Arc::new(DropStore::default()),
             phase: Arc::new(watch::Sender::new(PhaseState {
                 phase: LinkPhase::Ground,
                 since: now_millis(),
@@ -422,6 +428,7 @@ impl AppState {
         if let Link::Connected(active) = &*self.link.lock().await {
             active.watcher.abort();
         }
+        self.drops.clear();
         tokio::join!(self.stop_all_streams(), self.cancel_all_transfers());
         let previous = std::mem::replace(&mut *self.link.lock().await, Link::Idle);
         match previous {
@@ -574,6 +581,7 @@ impl AppState {
                 link: self.link.clone(),
                 streams: self.streams.clone(),
                 transfers: self.transfers.clone(),
+                drops: self.drops.clone(),
                 on_link_lost: self.on_link_lost.clone(),
                 phase: self.phase.clone(),
             },
@@ -887,6 +895,107 @@ impl AppState {
     pub async fn cancel_all_transfers(&self) {
         stop_all(&self.transfers, TRANSFER_CANCEL_TIMEOUT).await;
     }
+
+    // --- Dépôt ---------------------------------------------------------------
+
+    /// Dossier visé par un dépôt : inscriptible ou non, propriétaire, droits.
+    pub async fn drop_target(&self, path: String) -> Result<DropTarget, AppError> {
+        self.remote(|connection| async move {
+            let user = connection.user().to_owned();
+            let fs = SftpFs::shared(connection);
+            deposit::target(&*fs, &path, &user).await
+        })
+        .await
+    }
+
+    /// Lance l'analyse d'un dépôt ; l'avancement et le plan arrivent par
+    /// `sink`. Renvoie l'identifiant de l'analyse.
+    pub async fn drop_scan(
+        &self,
+        local_paths: Vec<String>,
+        remote_dir: String,
+        sink: ScanSink,
+    ) -> Result<String, AppError> {
+        let connection = self.connection().await?;
+        let probe = LinkProbe::new(&connection);
+        let fs = SftpFs::shared(connection);
+        let id = uuid::Uuid::new_v4().to_string();
+        let cancel = self.drops.start(&id);
+        let drops = self.drops.clone();
+        let scan_id = id.clone();
+        tokio::spawn(async move {
+            let outcome = deposit::scan(&fs, local_paths, &remote_dir, cancel, sink.clone()).await;
+            let event = match outcome {
+                Ok(Some((mut plan, items))) => {
+                    plan.scan_id = scan_id.clone();
+                    if drops.finish(&scan_id, plan.target.clone(), items) {
+                        ScanProgress::Done { plan }
+                    } else {
+                        ScanProgress::Cancelled
+                    }
+                }
+                Ok(None) => {
+                    drops.forget(&scan_id);
+                    ScanProgress::Cancelled
+                }
+                Err(error) => {
+                    drops.forget(&scan_id);
+                    // Perte de la liaison : `link-lost` en tient lieu.
+                    if probe.is_down() {
+                        return;
+                    }
+                    ScanProgress::Error { error }
+                }
+            };
+            sink(event);
+        });
+        Ok(id)
+    }
+
+    /// Arrête une analyse en cours ; elle émet `cancelled`.
+    pub fn drop_scan_cancel(&self, scan_id: &str) {
+        self.drops.cancel(scan_id);
+    }
+
+    /// Oublie le plan d'une analyse.
+    pub fn drop_forget(&self, scan_id: &str) {
+        self.drops.forget(scan_id);
+    }
+
+    /// Lance l'envoi d'un élément d'un dépôt analysé. Renvoie l'identifiant
+    /// du transfert (annulable par `cancel_transfer`).
+    pub async fn drop_send(
+        &self,
+        scan_id: &str,
+        item: &str,
+        existing: ExistingPolicy,
+        only: Option<Vec<String>>,
+        exclude: Vec<String>,
+        sink: DropSink,
+    ) -> Result<String, AppError> {
+        let connection = self.connection().await?;
+        let expired = || AppError::invalid_input("analyse du dépôt expirée : déposez à nouveau");
+        let plan = self.drops.plan(scan_id).ok_or_else(expired)?;
+        let item = plan.item(item).ok_or_else(expired)?;
+        let signal = connection.loss_signal();
+        let sink: DropSink = Arc::new(move |event| match event {
+            deposit::DropProgress::Error { .. } | deposit::DropProgress::Cancelled { .. }
+                if signal.is_lost() =>
+            {
+                true
+            }
+            event => sink(event),
+        });
+        let fs = SftpFs::shared(connection);
+        let target = plan.target.clone();
+        let selection = deposit::send::Selection {
+            only: only.map(|paths| paths.into_iter().collect()),
+            exclude: exclude.into_iter().collect(),
+        };
+        Ok(self.spawn_transfer(move |cancel| {
+            deposit::send::run(fs, target, item, existing, selection, cancel, sink)
+        }))
+    }
 }
 
 /// Arrête toutes les tâches d'un registre en parallèle.
@@ -981,6 +1090,7 @@ struct LinkWatch {
     link: Arc<tokio::sync::Mutex<Link>>,
     streams: StreamRegistry,
     transfers: StreamRegistry,
+    drops: Arc<DropStore>,
     on_link_lost: LinkLostSink,
     phase: Arc<watch::Sender<PhaseState>>,
 }
@@ -1013,6 +1123,7 @@ async fn watch_link(watch: LinkWatch, signal: LossSignal, generation: u64) {
         detected_at: now_millis(),
     });
     drop(active);
+    watch.drops.clear();
     tokio::join!(
         stop_all(&watch.streams, STREAM_STOP_TIMEOUT),
         stop_all(&watch.transfers, TRANSFER_CANCEL_TIMEOUT)

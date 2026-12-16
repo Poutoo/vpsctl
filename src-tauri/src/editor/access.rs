@@ -113,7 +113,7 @@ const OTHER_WX: u32 = 0o003;
 /// n'est jugé que sur ses propres droits (règle POSIX). Un dossier
 /// inscriptible par un groupe autre que le groupe principal est considéré
 /// inscriptible : l'appartenance aux groupes secondaires est inconnue.
-fn dir_writable(dir: &Owned, account: &Account) -> bool {
+pub fn dir_writable(dir: &Owned, account: &Account) -> bool {
     let Some(mode) = dir.mode else {
         return true;
     };
