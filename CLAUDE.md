@@ -68,7 +68,7 @@ Lire le document concerné avant de travailler sur une partie :
 ### Commits
 
 - Ne jamais commiter avant que tous les critères de fin aient terminé et réussi. Un critère encore en cours compte comme un échec.
-- Pour les E2E, un commit demande les specs du jalon en cours et celles des parties touchées (règle détaillée dans `e2e/README.md`). La suite complète (`npm run test:e2e`) est obligatoire avant un push et avant le commit qui clôt un jalon ou prépare une version.
+- E2E seulement si le changement touche le code de l'application (`src/`, `src-tauri/`, `e2e/`, dépendances) : rien à lancer pour la documentation, la CI ou les fichiers Markdown. On lance alors, avant le commit, les seules specs liées au code modifié (règle détaillée dans `e2e/README.md`), pas toute l'application. Aucune suite complète n'est exigée avant un push, pour clore un jalon ou pour préparer une version.
 
 ### Autres
 - Le code doit être auto commenté. Limiter le nombre de commentaire

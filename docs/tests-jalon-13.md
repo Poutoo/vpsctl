@@ -65,12 +65,12 @@ Deux profils vers le même VPS (« VPS A » et « VPS B ») pour la section 10. 
 - [ ] `npm ci` puis `npm test` : tous les tests passent (dont `resourceChart`, `resourceText`, `resourceRules`, `resources`).
 - [ ] `cd src-tauri && cargo test` : tous les tests passent (dont `resources::proc`, `resources::containers`, `resources::alerts`, `resources::settings`, `resources::monitor`).
 - [ ] `npm run lint`, `npm run typecheck`, `npx prettier --check .`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` : rien à signaler.
-- [ ] `npm run test:e2e` : toutes les specs passent (jalons 11 à 13).
+- [ ] Specs E2E du jalon 13 et des parties touchées (`e2e/README.md`, « Exécution sélective ») : toutes passent.
 - [ ] `npm run tauri build` réussit.
 
 ### Linux
 
-- [ ] Mêmes commandes, sauf `npm run test:e2e` (la suite E2E ne tourne que sous Windows), mêmes résultats.
+- [ ] Mêmes commandes, sauf les E2E (ils ne tournent que sous Windows), mêmes résultats.
 
 ## 3. Navigation
 

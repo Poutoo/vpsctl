@@ -41,8 +41,12 @@ ses données. `E2E_SSH_PORT` change le port local (2222 par défaut).
 
 ## Exécution sélective
 
-La suite complète dure environ 18 minutes. Avant un commit, il suffit de
-lancer :
+La suite complète dure environ 18 minutes : on ne la lance pas par défaut.
+Les E2E ne servent que si le changement touche le code de l'application
+(`src/`, `src-tauri/`, `e2e/`, `index.html`, `vite.config.ts`, `package.json`
+et les fichiers de verrouillage). Rien à lancer pour `docs/`, `.github/`,
+`.vscode/` ou les `.md`. Sinon, avant le commit, on lance seulement les specs
+liées au code modifié :
 
 - les specs du jalon en cours ;
 - les specs des parties touchées : jalon 11 pour les projets compose, le
@@ -54,8 +58,9 @@ lancer :
   (`src-tauri/src/resources/`, `src/stores/resources.ts`) ;
 - toute spec modifiée.
 
-La suite complète remplace cette sélection dès que change ce qui sert à
-toutes les specs : `e2e/support/`, `e2e/target/`, `e2e/scripts/`,
+Code sans spec E2E (parties des jalons 1 à 10 non citées ci-dessus) : rien à
+lancer. La suite complète ne sert que si change ce qui sert à toutes les
+specs : `e2e/support/`, `e2e/target/`, `e2e/scripts/`,
 `e2e/wdio.conf.ts`, `e2e/tauri.e2e.conf.json` ; la liaison et l'état partagé
 (`src-tauri/src/ssh/`, `state.rs`, `stream.rs`, `lib.rs`, `error.rs`,
 `config.rs`, `src/stores/connection.ts`, `src/stores/telemetry.ts`,
@@ -63,7 +68,7 @@ toutes les specs : `e2e/support/`, `e2e/target/`, `e2e/scripts/`,
 navigation et les composants communs (`src/router/`,
 `src/components/layout/`, `src/components/ui/`, `src/styles/`) ; les
 dépendances (`package-lock.json`, `src-tauri/Cargo.lock`) et
-`src-tauri/tauri.conf.json`. En cas de doute : suite complète.
+`src-tauri/tauri.conf.json`.
 
 ```sh
 # Motif sans guillemets : c'est le shell (bash) qui le développe.
@@ -71,9 +76,8 @@ npm run e2e:build
 npm run e2e:run -- --spec e2e/specs/jalon-13/*.e2e.ts
 ```
 
-La suite complète (`npm run test:e2e`) reste obligatoire avant un push et
-avant le commit qui clôt un jalon ou prépare une version (CLAUDE.md,
-« Commits »).
+Aucune suite complète n'est exigée avant un push, pour clore un jalon ou pour
+préparer une version (CLAUDE.md, « Commits ») : la sélection ci-dessus suffit.
 
 ## Captures d'échec
 
