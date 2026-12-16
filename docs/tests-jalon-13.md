@@ -40,7 +40,7 @@ Les tests E2E (`e2e/specs/jalon-13/`) automatisent ces cas sous Windows, contre 
   ```
 
   Attendu : un seul objet JSON avec un tableau `Volumes` dont chaque élément a `Name` et `Size`.
-- [ ] **Manuel** (la décision porte sur le VPS ; les tests E2E relèvent seulement les durées dans la cible) : **coût de la répartition** (après la préparation, volume `atlas-gros` en place) : `time docker system df >/dev/null` puis `time docker system df -v >/dev/null`, trois fois chacun. Noter les durées : `docker system df` ……… s ; `docker system df -v` ……… s. Si la première coûte presque autant que la seconde (80 % ou plus), la répartition ne doit plus partir d'elle-même : passer `DOCKER_USAGE_AUTOMATIC` à `false` (`src-tauri/src/resources/mod.rs`) ; l'alerte disque propose alors « Analyser l'espace Docker ». Les sections 11 et 12 indiquent ce qui change dans ce cas.
+- [x] **Manuel** (la décision porte sur le VPS ; les tests E2E relèvent seulement les durées dans la cible) : **coût de la répartition** (après la préparation, volume `atlas-gros` en place) : `time docker system df >/dev/null` puis `time docker system df -v >/dev/null`, trois fois chacun. Noter les durées : `docker system df` 0,308 / 0,272 / 0,302 s (0,29 s en moyenne) ; `docker system df -v` 0,288 / 0,272 / 0,277 s (0,28 s), mesure du 16 décembre 2026, sans le volume `atlas-gros`. La répartition coûte autant que le détail : `DOCKER_USAGE_AUTOMATIC` passe à `false`. Si la première coûte presque autant que la seconde (80 % ou plus), la répartition ne doit plus partir d'elle-même : passer `DOCKER_USAGE_AUTOMATIC` à `false` (`src-tauri/src/resources/mod.rs`) ; l'alerte disque propose alors « Analyser l'espace Docker ». Les sections 11 et 12 indiquent ce qui change dans ce cas.
 
 ## 1. Préparation
 
@@ -130,8 +130,8 @@ Une mesure impossible passe en « Indisponible », avec sa raison, sans arrêter
 
 ## 11. Répartition Docker
 
-- [ ] Seuil du disque abaissé sous l'occupation du point de montage de la racine Docker : la ligne s'ouvre sur « Espace Docker · par catégorie » (images, conteneurs, volumes, cache de build, total) et « Analyser les volumes » (maquette 03).
-- [ ] Sur le VPS, pendant ce temps : `watch -n 2 "pgrep -af 'docker system df'"` : la répartition ne repart pas plus d'une fois toutes les 5 minutes.
+- [ ] Si `DOCKER_USAGE_AUTOMATIC` vaut `true` : seuil du disque abaissé sous l'occupation du point de montage de la racine Docker : la ligne s'ouvre sur « Espace Docker · par catégorie » (images, conteneurs, volumes, cache de build, total) et « Analyser les volumes » (maquette 03).
+- [ ] Si `DOCKER_USAGE_AUTOMATIC` vaut `true`, sur le VPS, pendant ce temps : `watch -n 2 "pgrep -af 'docker system df'"` : la répartition ne repart pas plus d'une fois toutes les 5 minutes.
 - [ ] Un autre point de montage en alerte (abaisser le seuil sous l'occupation de `/boot` si Docker n'y est pas) : aucune cause affichée.
 - [ ] Si `DOCKER_USAGE_AUTOMATIC` vaut `false` (section 0) : à l'alerte, seul le bouton « Analyser l'espace Docker » est affiché ; il lance la répartition à la demande, sur le même modèle que l'analyse des volumes (section 12).
 

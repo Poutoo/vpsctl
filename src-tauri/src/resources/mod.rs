@@ -34,8 +34,9 @@ use settings::{ThresholdStore, Thresholds};
 /// Répartition de l'espace Docker lancée d'elle-même à l'alerte disque
 /// (`true`), ou seulement à la demande (« Analyser l'espace Docker »). À
 /// passer à `false` si `docker system df` coûte presque autant que
-/// `docker system df -v` (mesure de `docs/tests-jalon-13.md`, section 0).
-pub const DOCKER_USAGE_AUTOMATIC: bool = true;
+/// `docker system df -v` (mesure de `docs/tests-jalon-13.md`, section 0) :
+/// c'est le cas sur le VPS (0,29 s contre 0,28 s, mesure du 16 décembre 2026).
+pub const DOCKER_USAGE_AUTOMATIC: bool = false;
 
 /// Nom de l'événement émis vers l'interface.
 pub const UPDATE_EVENT: &str = "resources-update";

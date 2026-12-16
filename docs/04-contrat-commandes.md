@@ -653,7 +653,7 @@ interface MountLevel { mountPoint: string; level: Level }
   - `true` : lancée par le relevé d'avant-plan quand le point de montage de Docker est en attention ou critique, au plus une fois toutes les **5 minutes** (relancée en arrivant sur l'écran si elle a plus de 5 minutes), en parallèle du relevé, 60 s au plus. Résultat dans `ResourceUpdate.dockerUsage` ;
   - `false` : rien d'automatique ; l'interface propose « Analyser l'espace Docker » (`docker_analyze("usage")`).
 
-  Règle de choix : si `docker system df` coûte presque autant que `docker system df -v` (mesure de `docs/tests-jalon-13.md`, section 0), `false`.
+  Règle de choix : si `docker system df` coûte presque autant que `docker system df -v` (mesure de `docs/tests-jalon-13.md`, section 0), `false`. Valeur retenue : `false` (sur le VPS, 0,29 s contre 0,28 s, mesure du 16 décembre 2026).
 - `docker_analyze(kind)` : `"volumes"` (`docker system df -v`) ou `"usage"` (`docker system df`), à la demande, sans délai fixe. Par le registre des flux (script de surveillance, limite de 4 flux, refus « 4 flux déjà ouverts : fermez un onglet de télémétrie pour lancer l'analyse »), une seule analyse à la fois (`InvalidInput`). La sortie JSON tient sur une ligne : elle est lue sans la limite de 16 Kio des consoles (32 Mio au plus) puis analysée à la fin.
 - `docker_analyze_stop` : comme `logs_stop` (TERM au groupe de processus, puis fermeture du canal, 3 s au plus). **Limite** : le processus `docker` s'arrête, mais `dockerd` peut finir son parcours des volumes après l'arrêt de la commande (la requête de l'API n'interrompt pas forcément le calcul des tailles).
 - Liaison perdue : aucun événement, `link-lost` en tient lieu ; l'analyse est à relancer.

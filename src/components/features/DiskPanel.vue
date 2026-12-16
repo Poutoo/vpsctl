@@ -218,7 +218,11 @@ function percentWidth(percent: number): string {
               <AppButton @click="store.cancelAnalysis()">Annuler</AppButton>
             </template>
             <template v-else>
-              <AppButton :disabled="busy" @click="store.analyze('usage')">
+              <AppButton
+                :disabled="busy"
+                data-testid="usage-analyze"
+                @click="store.analyze('usage')"
+              >
                 <AppIcon name="search" />
                 {{
                   dockerUsage

@@ -783,7 +783,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn docker_usage_runs_at_the_alert_at_most_every_five_minutes() {
+    async fn docker_usage_at_the_alert_follows_docker_usage_automatic() {
         let harness = Harness::start(Duration::from_millis(100));
         harness.hub.set_foreground(true);
         advance(Duration::from_secs(20)).await;
@@ -796,6 +796,15 @@ mod tests {
         *harness.probe.disk_percent_used.lock().unwrap() = 92;
         advance(Duration::from_secs(6)).await;
         assert_eq!(harness.last().levels.disks[1].level, Level::Critical);
+        if !DOCKER_USAGE_AUTOMATIC {
+            // Répartition à la demande seulement : rien pendant toute l'alerte.
+            advance(Duration::from_secs(320)).await;
+            assert_eq!(harness.probe.commands(containers::USAGE_COMMAND), 0);
+            assert!(harness.last().docker_usage.is_none());
+            harness.stop();
+            return;
+        }
+        // Au plus une répartition toutes les 5 minutes.
         advance(Duration::from_secs(2)).await;
         assert_eq!(harness.probe.commands(containers::USAGE_COMMAND), 1);
         assert_eq!(harness.last().docker_usage.unwrap().volumes, 3_000_000_000);
