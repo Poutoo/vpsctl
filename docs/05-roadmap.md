@@ -74,12 +74,15 @@ Publiée en versions mineures (1.5, 1.6, 1.7) : aucun jalon n'est incompatible p
 
 ### v1.5 « Dossiers »
 
-- [ ] Jalon 14 : transferts de dossiers
-  - [ ] Glisser-déposer d'un ou plusieurs dossiers (fichiers mêlés acceptés) depuis le poste dans le dossier affiché de l'explorateur
-  - [ ] Parcours local complet avant l'envoi, sans suivre les liens symboliques : nombre de fichiers, taille totale, éléments ignorés (liens, fichiers spéciaux) ; espace libre du VPS vérifié sur le total
-  - [ ] Conflits : dossier cible existant (fusionner ou annuler), fichiers existants (une règle pour tout l'envoi : ignorer, remplacer ou annuler), jamais de lien remplacé
-  - [ ] Chaque fichier garde l'envoi atomique actuel (temporaire `.part`) ; progression globale (fichiers et octets), annulation, bilan des échecs à la fin ; un envoi interrompu laisse les fichiers déjà copiés
-  - [ ] Téléchargement d'un dossier vers le poste, sur le même modèle (à confirmer)
+Maquettes : `docs/design/planche VIII/` (source : « Atlas Celeste - Planche VIII Depot »). Contrat : `docs/04-contrat-commandes.md`, « Dépôt de fichiers et de dossiers ». Tests : `docs/tests-jalon-14.md`.
+
+- [ ] Jalon 14 : dépôt de fichiers et de dossiers
+  - [ ] Glisser-déposer depuis le poste dans le dossier affiché ou sur la ligne d'un sous-dossier ; refus au survol d'un dossier non inscriptible, avec propriétaire et droits
+  - [ ] Analyse avant envoi, annulable : parcours du poste sans suivre les liens, puis vérification sur le serveur (fusion, conflits de type, liens, `authorized_keys`)
+  - [ ] Synthèse : nombres, taille, éléments ignorés et refusés avec leur raison ; existants ignorés par défaut, écrasement après un GO / NO GO qui annonce le nombre de remplacements ; cases à cocher au-delà de 5 000 fichiers et pour `~/.ssh`
+  - [ ] Envoi par le backend, 4 fichiers en parallèle, chacun atomique ; une ligne par élément déposé dans un lot, dépliable par sous-dossier ; annulation
+  - [ ] Échecs partiels conservés et relançables seuls ; liaison perdue : file suspendue, reprise manuelle des seuls fichiers non confirmés
+- [ ] Téléchargement d'un dossier vers le poste : écarté du jalon 14, à reprendre dans un jalon ultérieur
 
 ### v1.6 « Accès pour Claude » (lecture)
 

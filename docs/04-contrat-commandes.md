@@ -168,7 +168,7 @@ Toutes les opérations passent par la session SFTP partagée : aucune commande s
 
 - `upload` et `download` vérifient leurs arguments, puis renvoient aussitôt le `transferId` ; la copie se poursuit en tâche de fond et sa progression arrive par `onProgress` (au plus un événement toutes les 200 ms, puis un événement final). Une erreur détectée avant le début (fichier local absent, cible existante…) est renvoyée par la commande elle-même.
 - Lecture et écriture par blocs de 256 Kio : un fichier n'est jamais chargé entier en mémoire.
-- Fichiers uniquement : un dossier à envoyer ou à télécharger est refusé (`InvalidInput`).
+- Fichiers uniquement : un dossier à envoyer ou à télécharger est refusé (`InvalidInput`). Les dossiers s'envoient par dépôt (« Dépôt de fichiers et de dossiers », ci-dessous).
 - **Envoi** : écriture dans un temporaire `.<nom>.atlas-<8 hex>.part` du dossier de destination, renommé à la fin seulement.
   - Cible absente : `rename` du temporaire.
   - Cible existante : refusée (`AlreadyExists`) si `overwrite` vaut `false`. Avec `overwrite`, en trois étapes, pour que le contenu complet existe toujours sous un nom : la cible est renommée en `.<nom>.atlas-<hex>.old`, le temporaire prend sa place, puis le `.old` est supprimé. Si la deuxième étape échoue, le `.old` reprend sa place. Les droits du fichier remplacé sont recopiés sur le nouveau.
@@ -179,6 +179,100 @@ Toutes les opérations passent par la session SFTP partagée : aucune commande s
 - **Erreur** pendant la copie : le temporaire est supprimé et le fichier existant reste intact, puis l'événement `error` est émis. Si la liaison est perdue, aucun événement n'est émis (`link-lost` en tient lieu) et le temporaire distant ne peut pas être supprimé : il reste sur le VPS, signalé dans la liste comme résidu de transfert (voir `FileEntry.residue`).
 - Les transferts en cours sont annulés à la déconnexion, au rechargement de l'interface et à la fermeture de l'application.
 - La file d'attente est gérée par l'interface (un seul transfert actif à la fois) ; les chemins locaux sont choisis côté Vue avec `tauri-plugin-dialog`.
+
+## Dépôt de fichiers et de dossiers
+
+Jalon 14. Maquettes : `docs/design/planche VIII/` (source : « Atlas Celeste - Planche VIII Depot »). Envoi seul : le téléchargement d'un dossier n'en fait pas partie.
+
+```ts
+drop_target(path: string): DropTarget
+drop_scan(localPaths: string[], remoteDir: string, onProgress: Channel<ScanProgress>): string  // scanId
+drop_scan_cancel(scanId: string): void
+drop_send(scanId: string, item: string, existing: ExistingPolicy, only: string[] | null,
+          onProgress: Channel<DropProgress>): string                                           // transferId
+drop_forget(scanId: string): void
+
+interface DropTarget {
+  path: string
+  writable: boolean | null        // règle des dossiers de l'éditeur ; null si le compte est inconnu
+  owner: Ownership
+  permissions: string             // format de `ls -l`
+  ssh: boolean                    // sous ~/.ssh (chemin résolu)
+}
+
+type ScanProgress =
+  | { type: "local"; found: number; ignored: number }            // parcours du poste
+  | { type: "remote"; checked: number; total: number }           // vérification sur le serveur
+  | { type: "done"; plan: DropPlan }
+  | { type: "cancelled" }
+  | { type: "error"; error: AppError }
+
+interface DropPlan {
+  scanId: string
+  target: string                  // dossier distant de destination
+  items: DropItem[]               // éléments déposés, dans l'ordre du dépôt
+  files: number; dirs: number; bytes: number   // à envoyer, ignorés et refusés exclus
+  ignored: IgnoredGroup[]         // non envoyés, côté poste
+  refused: Refused[]              // non envoyés, côté serveur
+  existing: Existing[]            // fichiers déjà présents sur le serveur
+  freeBytes: number | null        // statvfs@openssh.com, si le serveur le propose
+  large: boolean                  // plus de 5 000 fichiers
+  ssh: boolean                    // destination sous ~/.ssh
+}
+
+interface DropItem { name: string; kind: "dir" | "file"; files: number; dirs: number; bytes: number; merge: boolean }
+interface IgnoredGroup { reason: "symlink" | "unreadable" | "special"; count: number; example: string }
+interface Refused { path: string; reason: "typeConflict" | "symlinkOnServer" | "authorizedKeys" }
+interface Existing { path: string; local: { size: number; modified: number | null }; remote: { size: number; modified: number | null } }
+type ExistingPolicy = "skip" | "replace"
+
+type DropProgress =
+  | { type: "progress"; filesDone: number; filesTotal: number; bytesDone: number; bytesTotal: number;
+      groups: DropGroup[] }       // au plus un événement toutes les 200 ms
+  | { type: "done"; sent: number; skipped: number; failures: DropFailure[] }
+  | { type: "cancelled"; sent: number; failures: DropFailure[] }
+  | { type: "error"; error: AppError; sent: number; failures: DropFailure[] }
+
+interface DropGroup { name: string; done: number; total: number; failed: number }  // sous-dossiers de premier niveau ; "" pour les fichiers à la racine
+interface DropFailure { path: string; reason: "permissionDenied" | "changed" | "localUnreadable" | "typeConflict" | "symlinkOnServer" | "network" | "other"; message: string | null }
+```
+
+Chemins `path` des plans et des échecs : relatifs au dossier de destination (`urbanflow-assets/css/main.css`).
+
+### Cible du dépôt
+
+- Le glisser vient de l'événement de dépôt de la fenêtre Tauri (`onDragDropEvent` : chemins locaux absolus et position). Seul l'écran Fichiers l'accepte, avec un dossier affiché et la liaison établie ; ailleurs, le dépôt est ignoré.
+- Cible : le dossier affiché, ou le sous-dossier dont la ligne est sous le pointeur (un lien vers un dossier n'est pas une cible : c'est le dossier affiché). `drop_target` est appelé à l'entrée sur une cible (mis en cache jusqu'au rechargement du dossier).
+- `writable = false` : dépôt refusé au survol, avec le propriétaire et les droits (« releases n'est pas inscriptible ») ; aucun rouge, un refus n'est pas un danger. `/` et `/home` tombent dans ce cas pour un compte ordinaire. `null` : dépôt accepté, une erreur de droits viendra fichier par fichier.
+- Le dossier personnel est une cible ordinaire, comme pour Téléverser. `ssh = true` : accepté, avec l'avertissement de la synthèse.
+
+### Analyse (`drop_scan`)
+
+Lecture seule, des deux côtés. Renvoie le `scanId` aussitôt ; l'avancement et le plan arrivent par `onProgress`.
+
+1. **Parcours du poste**, élément déposé par élément déposé, sans jamais suivre un lien symbolique (`symlink_metadata`). Ignorés, avec un exemple par raison : liens (`symlink`), éléments illisibles (`unreadable`), autres que fichiers et dossiers (`special`). Un dossier ignoré emporte son contenu. Les noms du poste sont valides sur le serveur (Windows et Linux refusent déjà `/` et le caractère nul) : ils sont repris tels quels.
+2. **Vérification sur le serveur**, par SFTP : `lstat` de chaque élément déposé dans la cible. Absent : rien à comparer. Présent et de même type : un dossier est fusionné (`merge`), son arborescence distante est lue sans suivre les liens ; un fichier entre dans `existing`. Type différent (dossier local, fichier distant, ou l'inverse) : `typeConflict`, avec tout ce qu'il contient. Lien symbolique sur le serveur à la place d'un élément : `symlinkOnServer`, jamais suivi ni remplacé.
+3. `~/.ssh/authorized_keys` n'est jamais remplacé par un dépôt : `authorizedKeys` (le remplacer contournerait les vérifications de l'éditeur).
+
+- Refus de toute l'analyse : plus de 100 000 éléments côté poste (`InvalidInput` « Plus de 100 000 éléments : déposez un dossier plus petit ou une archive »), cible devenue absente ou non dossier (`InvalidInput`), espace libre connu inférieur à `bytes` en comptant chaque fichier de `existing` comme remplacé (`InsufficientSpace`). Rien n'est envoyé.
+- `drop_scan_cancel` arrête le parcours entre deux éléments et émet `cancelled`. Un plan reste en mémoire jusqu'à `drop_forget`, la déconnexion ou une perte de liaison.
+
+### Synthèse et confirmation (interface)
+
+- Synthèse : destination, nombres (fichiers, dossiers, taille), éléments déposés, fusion annoncée, ignorés et refusés avec leur raison, fichiers existants (local et serveur : taille, date).
+- `existing` non vide : « Ignorer les existants » (par défaut, `skip`) ou « Écraser les existants » (`replace`). Écraser passe par un GO / NO GO qui annonce le nombre exact de remplacements : le remplacement est définitif, le serveur ne garde aucune copie.
+- `large` : avertissement avec une durée estimée (débit récent de la liaison) et une case à cocher ; `ssh` : avertissement « ~/.ssh gouverne l'accès SSH à ce serveur » et une case à cocher. Le bouton d'envoi reste inactif tant qu'une case requise n'est pas cochée.
+
+### Envoi (`drop_send`)
+
+- Un appel par élément déposé (`item` : son nom), qui devient une ligne de la file ; les lignes d'un même dépôt forment un lot. La file garde sa règle : un seul transfert actif à la fois. `only` : chemins à envoyer parmi ceux de l'élément (relance des échecs, reprise) ; `null` : tout.
+- Dossiers créés d'abord (`mkdir`, du moins profond au plus profond ; un dossier déjà présent est réutilisé), puis fichiers, **4 en parallèle** sur la session SFTP partagée. Chaque fichier suit l'envoi atomique des transferts (temporaire `.part`, renommé à la fin ; `replace` : remplacement en trois étapes, droits conservés). Pas de vérification d'espace par fichier : elle est faite à l'analyse.
+- Juste avant chaque fichier, `lstat` de sa cible : devenue un lien, ou de type différent, échec de ce fichier (`symlinkOnServer`, `typeConflict`) ; devenue existante avec `skip`, fichier compté dans `skipped`.
+- Fichier local modifié pendant l'envoi (taille ou date relues à la fin de la lecture) : temporaire supprimé, échec `changed`.
+- Une erreur sur un fichier (droits, fichier local illisible) n'arrête pas les autres : elle rejoint `failures`. Une erreur de transport (`Network`) arrête l'élément ; les fichiers non envoyés rejoignent `failures` (`network`) et la file est retenue, comme pour un transfert. Disque plein : l'élément s'arrête (`error` avec `InsufficientSpace`).
+- `transfer_cancel` arrête l'élément : fichiers en cours abandonnés (temporaires supprimés), fichiers déjà envoyés et dossiers créés conservés, puis `cancelled`.
+- Perte de liaison : aucun événement (`link-lost` en tient lieu), la file est suspendue. « Reprendre la file » relance l'analyse puis `drop_send` avec les seuls fichiers non confirmés.
+- Ce qui est envoyé reste sur le serveur dans tous les cas : un dépôt n'est jamais défait.
 
 ## Édition de fichiers
 
