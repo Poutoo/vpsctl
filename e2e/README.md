@@ -110,6 +110,11 @@ Chaque test ou hook en échec laisse un dossier
   ce que l'on tape ailleurs pendant les tests ne doit pas y arriver. Ne pas
   cliquer dans la fenêtre de test pendant une exécution : elle prendrait alors
   les frappes.
+- Écran : la fenêtre de test s'ouvre au centre de l'écran secondaire (ACER
+  KG242Y, à droite de l'écran principal, origine 1920, -48 en 1920×1080 à
+  100 %), par `"x"` et `"y"` dans `tauri.e2e.conf.json`. Si la disposition des
+  écrans change, recalculer ces deux valeurs : sans cet écran, la fenêtre
+  s'ouvrirait hors de la zone visible.
 
 ## Échecs intermittents connus
 

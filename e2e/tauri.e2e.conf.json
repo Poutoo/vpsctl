@@ -11,6 +11,8 @@
         "title": "Atlas",
         "width": 1280,
         "height": 800,
+        "x": 2240,
+        "y": 92,
         "minWidth": 1024,
         "minHeight": 680,
         "decorations": false,
