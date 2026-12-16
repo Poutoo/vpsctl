@@ -1,10 +1,18 @@
 import { computed, ref } from "vue";
 import { defineStore } from "pinia";
+import * as dropApi from "../api/drop";
 import { errorMessage, toAppError } from "../api/errors";
 import * as api from "../api/files";
 import { revealLocalFile } from "../api/local";
 import type { AppError } from "../bindings/AppError";
+import type { DropFailure } from "../bindings/DropFailure";
+import type { DropGroup } from "../bindings/DropGroup";
+import type { DropItemKind } from "../bindings/DropItemKind";
+import type { DropPlan } from "../bindings/DropPlan";
+import type { DropProgress } from "../bindings/DropProgress";
+import type { ExistingPolicy } from "../bindings/ExistingPolicy";
 import type { Progress } from "../bindings/Progress";
+import { files as filesText } from "../dropText";
 import { useNotify } from "../composables/useNotify";
 import { parentPath } from "../remoteFiles";
 import { useConnectionStore } from "./connection";
@@ -42,14 +50,50 @@ export interface Transfer {
    * transfert précédent. Ne repart que par « Reprendre la file ».
    */
   held: HoldReason | null;
+  /** Élément d'un dépôt (jalon 14) ; `null` pour un fichier seul. */
+  drop: DropRow | null;
 }
 
 export type HoldReason = "loss" | "network";
 
+/** Dépôt : ses éléments forment un lot dans la file. */
+export interface DropBatch {
+  id: number;
+  /** Plan du backend ; `null` après une perte de liaison (à refaire). */
+  scanId: string | null;
+  localPaths: string[];
+  target: string;
+  policy: ExistingPolicy;
+  files: number;
+  bytes: number;
+  /** Heure de la perte de liaison qui a suspendu le lot. */
+  suspendedAt: number | null;
+}
+
+/** Avancement d'un élément déposé. */
+export interface DropRow {
+  batch: number;
+  item: string;
+  kind: DropItemKind;
+  /** Chemins à envoyer (relance des échecs) ; `null` : tous. */
+  only: string[] | null;
+  /** Fichiers confirmés sur le serveur, jamais renvoyés à la reprise. */
+  confirmed: string[];
+  /** Fichiers de l'élément d'après l'analyse. */
+  filesTotal: number;
+  /** Sous-dossiers, cumulés sur les envois successifs (reprise, relance). */
+  groups: DropGroup[];
+  /** Avancement au début de l'envoi en cours. */
+  base: { bytes: number; groups: DropGroup[] };
+  failures: DropFailure[];
+  sent: number;
+  skipped: number;
+}
+
 export type TransferSpec = Pick<
   Transfer,
   "direction" | "name" | "localPath" | "remotePath" | "overwrite"
->;
+> & { drop?: DropRow | null };
 
 /** Fenêtre de calcul du débit. */
 const RATE_WINDOW_MS = 3_000;
@@ -80,7 +124,11 @@ export const useTransfersStore = defineStore("transfers", () => {
   const { notify } = useNotify();
 
   const items = ref<Transfer[]>([]);
+  const batches = ref<DropBatch[]>([]);
   let nextKey = 1;
+  let nextBatch = 1;
+  /** Dernier débit mesuré d'un envoi, pour estimer la durée d'un dépôt. */
+  const lastRate = ref<number | null>(null);
   /** Mesures récentes du transfert actif, pour le débit. */
   let samples: { at: number; bytes: number }[] = [];
 
@@ -97,6 +145,7 @@ export const useTransfersStore = defineStore("transfers", () => {
   function enqueue(spec: TransferSpec) {
     items.value.push({
       ...spec,
+      drop: spec.drop ?? null,
       key: nextKey++,
       status: "queued",
       transferred: 0,
@@ -137,7 +186,8 @@ export const useTransfersStore = defineStore("transfers", () => {
     if (!item) return;
     Object.assign(item, {
       status: "active",
-      transferred: 0,
+      // Un dépôt repris ou relancé garde ce qui est déjà sur le serveur.
+      transferred: item.drop ? item.transferred : 0,
       rate: null,
       error: null,
       startedAt: Date.now(),
@@ -146,6 +196,10 @@ export const useTransfersStore = defineStore("transfers", () => {
       cancelRequested: false,
     });
     samples = [];
+    if (item.drop) {
+      await startDrop(key, item.drop);
+      return;
+    }
     const onProgress = (event: Progress) => handle(key, event);
     try {
       const id =
@@ -195,7 +249,269 @@ export const useTransfersStore = defineStore("transfers", () => {
     samples = samples.filter((sample) => at - sample.at <= RATE_WINDOW_MS);
     const first = samples[0];
     const span = (at - first.at) / 1000;
-    return span >= 0.5 ? (bytes - first.bytes) / span : null;
+    const rate = span >= 0.5 ? (bytes - first.bytes) / span : null;
+    if (rate !== null && rate > 0) lastRate.value = rate;
+    return rate;
+  }
+
+  // --- Dépôts ------------------------------------------------------------------
+
+  function batchOf(row: DropRow): DropBatch | undefined {
+    return batches.value.find((batch) => batch.id === row.batch);
+  }
+
+  /** Lignes d'un lot, dans l'ordre du dépôt. */
+  function batchItems(id: number): Transfer[] {
+    return items.value.filter((item) => item.drop?.batch === id);
+  }
+
+  /**
+   * Met en file les éléments d'un dépôt analysé (un par ligne). Le plan
+   * reste au backend jusqu'au retrait du lot.
+   */
+  function enqueueDrop(
+    plan: DropPlan,
+    localPaths: string[],
+    policy: ExistingPolicy,
+  ) {
+    const id = nextBatch++;
+    batches.value.push({
+      id,
+      scanId: plan.scanId,
+      localPaths,
+      target: plan.target,
+      policy,
+      files: plan.files,
+      bytes: plan.bytes,
+      suspendedAt: null,
+    });
+    for (const item of plan.items) {
+      const localPath =
+        localPaths.find((path) => path.split(/[\\/]/).pop() === item.name) ??
+        item.name;
+      enqueue({
+        direction: "upload",
+        name: item.name,
+        localPath,
+        remotePath: `${plan.target === "/" ? "" : plan.target}/${item.name}`,
+        overwrite: false,
+        drop: {
+          batch: id,
+          item: item.name,
+          kind: item.kind,
+          only: null,
+          confirmed: [],
+          filesTotal: item.files,
+          groups: [],
+          base: { bytes: 0, groups: [] },
+          failures: [],
+          sent: 0,
+          skipped: 0,
+        },
+      });
+      const added = items.value[items.value.length - 1];
+      added.total = item.bytes;
+    }
+  }
+
+  /** Analyse à nouveau un lot dont le plan a été oublié (perte de liaison). */
+  function rescan(batch: DropBatch): Promise<DropPlan> {
+    return new Promise((resolve, reject) => {
+      dropApi
+        .dropScan(batch.localPaths, batch.target, (event) => {
+          if (event.type === "done") resolve(event.plan);
+          else if (event.type === "error") reject(event.error);
+          else if (event.type === "cancelled") reject({ kind: "Cancelled" });
+        })
+        .catch((raw) => reject(toAppError(raw)));
+    });
+  }
+
+  async function startDrop(key: number, row: DropRow) {
+    const batch = batchOf(row);
+    try {
+      if (!batch) throw toAppError("lot de dépôt introuvable");
+      let scanId = batch.scanId;
+      if (scanId === null) {
+        const plan = await rescan(batch);
+        scanId = plan.scanId;
+        batch.scanId = scanId;
+        // Plus rien à envoyer pour cet élément (devenu refusé entre-temps).
+        if (!plan.items.some((item) => item.name === row.item)) {
+          finishDrop(key, "done");
+          return;
+        }
+      }
+      row.base = { bytes: find(key)?.transferred ?? 0, groups: row.groups };
+      const id = await dropApi.dropSend(
+        scanId,
+        row.item,
+        batch.policy,
+        row.only,
+        [...row.confirmed],
+        (event) => handleDrop(key, event),
+      );
+      const current = find(key);
+      if (current?.status !== "active") return;
+      current.transferId = id;
+      if (current.cancelRequested) await api.cancelTransfer(id);
+    } catch (raw) {
+      finishDrop(key, "error", toAppError(raw));
+    }
+  }
+
+  function handleDrop(key: number, event: DropProgress) {
+    const item = find(key);
+    const row = item?.drop;
+    if (!item || !row || item.status !== "active") return;
+    switch (event.type) {
+      case "progress":
+        row.groups = mergeGroups(row.base.groups, event.groups);
+        row.confirmed.push(...event.confirmed);
+        item.transferred = row.base.bytes + event.bytesDone;
+        item.total = row.base.bytes + event.bytesTotal;
+        item.rate = measureRate(event.bytesDone);
+        break;
+      case "done":
+        row.sent += event.sent;
+        row.skipped += event.skipped;
+        row.failures = event.failures;
+        finishDrop(key, "done");
+        break;
+      case "cancelled":
+        row.sent += event.sent;
+        row.failures = event.failures;
+        finishDrop(key, "cancelled");
+        break;
+      case "error":
+        row.sent += event.sent;
+        row.failures = event.failures;
+        finishDrop(key, "error", event.error);
+        break;
+    }
+  }
+
+  /** Ajoute l'avancement d'un envoi à celui des envois précédents. */
+  function mergeGroups(base: DropGroup[], run: DropGroup[]): DropGroup[] {
+    return run.map((group) => {
+      const before = base.find((candidate) => candidate.name === group.name);
+      return before
+        ? { ...group, done: before.done + group.done, total: before.total }
+        : group;
+    });
+  }
+
+  function finishDrop(
+    key: number,
+    status: "done" | "cancelled" | "error",
+    error: AppError | null = null,
+  ) {
+    const item = find(key);
+    const row = item?.drop;
+    if (!item || !row || item.status !== "active") return;
+    Object.assign(item, {
+      status,
+      error,
+      rate: null,
+      finishedAt: Date.now(),
+      transferId: null,
+    });
+    if (error?.kind === "LinkLost") {
+      holdQueue("loss");
+      return;
+    }
+    const batch = batchOf(row);
+    if (batch) files.refreshIfShowing(batch.target);
+    if (batch && !batchItems(batch.id).some(isPending)) notifyBatch(batch);
+    if (isTransportError(error)) holdQueue("network");
+    else pump();
+  }
+
+  function isPending(item: Transfer): boolean {
+    return item.status === "queued" || item.status === "active";
+  }
+
+  /** Fin d'un lot : une notification pour tout le dépôt. */
+  function notifyBatch(batch: DropBatch) {
+    const rows = batchItems(batch.id);
+    if (rows.every((item) => item.status === "cancelled")) return;
+    const sent = rows.reduce(
+      (sum, item) => sum + (item.drop?.confirmed.length ?? 0),
+      0,
+    );
+    const failed = rows.reduce(
+      (sum, item) => sum + (item.drop?.failures.length ?? 0),
+      0,
+    );
+    const error = rows.find((item) => item.error)?.error ?? null;
+    if (failed === 0 && error === null) {
+      notify({
+        tone: "success",
+        title: "Dépôt terminé",
+        detail: `${filesText(sent)} · ${batch.target}`,
+      });
+    } else {
+      notify({
+        tone: "error",
+        title: failed > 0 ? "Dépôt partiel" : "Dépôt interrompu",
+        detail: `${filesText(sent)} envoyés · ${failed} ${failed === 1 ? "échec" : "échecs"}`,
+        message: error ? errorMessage(error) : undefined,
+      });
+    }
+  }
+
+  /** « Annuler le dépôt » : l'élément en cours s'arrête, les suivants aussi. */
+  async function cancelBatch(id: number) {
+    const rows = batchItems(id);
+    for (const item of rows) {
+      if (item.status === "queued") {
+        Object.assign(item, {
+          status: "cancelled",
+          held: null,
+          finishedAt: Date.now(),
+        });
+      }
+    }
+    const active = rows.find((item) => item.status === "active");
+    if (active) await cancel(active.key);
+    pump();
+  }
+
+  /** « Relancer les échecs » : seuls les fichiers en échec repartent. */
+  function retryFailures(id: number) {
+    if (connection.lost) return;
+    for (const item of batchItems(id)) {
+      const row = item.drop;
+      if (!row || row.failures.length === 0 || isPending(item)) continue;
+      Object.assign(item, {
+        status: "queued",
+        rate: null,
+        error: null,
+        finishedAt: null,
+        held: null,
+      });
+      Object.assign(row, {
+        only: row.failures.map((failure) => failure.path),
+        failures: [],
+      });
+    }
+    pump();
+  }
+
+  /** Retire un lot terminé et oublie son plan. */
+  function removeBatch(id: number) {
+    const rows = batchItems(id);
+    if (rows.some(isPending)) return;
+    items.value = items.value.filter((item) => item.drop?.batch !== id);
+    forgetBatch(id);
+  }
+
+  function forgetBatch(id: number) {
+    const batch = batches.value.find((candidate) => candidate.id === id);
+    if (!batch) return;
+    batches.value = batches.value.filter((candidate) => candidate.id !== id);
+    if (batch.scanId !== null)
+      void dropApi.dropForget(batch.scanId).catch(() => undefined);
   }
 
   function finish(
@@ -259,8 +575,11 @@ export const useTransfersStore = defineStore("transfers", () => {
   /** Retire un transfert qui n'est pas actif. */
   function remove(key: number) {
     const index = items.value.findIndex((item) => item.key === key);
-    if (index >= 0 && items.value[index].status !== "active") {
-      items.value.splice(index, 1);
+    if (index < 0 || items.value[index].status === "active") return;
+    const [removed] = items.value.splice(index, 1);
+    const batch = removed.drop?.batch;
+    if (batch !== undefined && batchItems(batch).length === 0) {
+      forgetBatch(batch);
     }
   }
 
@@ -295,6 +614,12 @@ export const useTransfersStore = defineStore("transfers", () => {
       if (item.held === null) continue;
       item.held = null;
       if (item.direction === "upload") item.overwrite = false;
+      // Dépôt : les existants ne sont plus écrasés sans un nouveau GO.
+      const batch = item.drop ? batchOf(item.drop) : undefined;
+      if (batch) {
+        batch.policy = "skip";
+        batch.suspendedAt = null;
+      }
     }
     pump();
   }
@@ -331,7 +656,25 @@ export const useTransfersStore = defineStore("transfers", () => {
       item.finishedAt !== null &&
       item.finishedAt >= lastReceivedAt;
 
+    // Dépôts : plans oubliés par le backend, lots suspendus. L'élément en
+    // cours garde son avancement et repartira de ses fichiers non confirmés.
+    for (const batch of batches.value) {
+      batch.scanId = null;
+      if (batchItems(batch.id).some(isPending)) {
+        batch.suspendedAt = connection.loss?.since ?? Date.now();
+      }
+    }
     for (const item of items.value) {
+      if (item.drop) {
+        if (item.status === "active") {
+          Object.assign(item, {
+            status: "queued",
+            rate: null,
+            transferId: null,
+          });
+        }
+        continue;
+      }
       const cut = item.status === "active" || cutAfterLastExchange(item);
       if (cut && item.transferred === 0) {
         Object.assign(item, {
@@ -358,12 +701,22 @@ export const useTransfersStore = defineStore("transfers", () => {
 
   connection.on("lost", freeze);
   // Fin de session : le backend a annulé les transferts, la file est vidée.
-  connection.on("ended", () => (items.value = []));
+  connection.on("ended", () => {
+    items.value = [];
+    batches.value = [];
+  });
 
   return {
     items,
+    batches,
     counts,
     held,
+    lastRate,
+    batchItems,
+    enqueueDrop,
+    cancelBatch,
+    retryFailures,
+    removeBatch,
     enqueue,
     cancel,
     remove,

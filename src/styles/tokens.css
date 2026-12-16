@@ -139,6 +139,12 @@
   --orbit-height: 40px;
   /* arc de l'orbite de transfert, dans la file d'attente */
   --transfer-list-height: 200px;
+  --drop-dialog-width: 620px;
+  /* fenêtre du dépôt : analyse et synthèse */
+  --drop-dialog-width-compact: 580px;
+  /* même fenêtre, sous 1100 px */
+  --drop-callout-width: 360px;
+  /* étiquette de la cible d'un dépôt */
   --editor-gutter-width: 56px;
   --editor-line-height: 20px;
   --editor-tab-size: 4;
@@ -170,6 +176,8 @@
   /* trait d'action (sélection, section active) */
   --opacity-frozen: 0.6;
   /* données figées pendant un LOS : lisibles, atténuées */
+  --opacity-drop-dimmed: 0.5;
+  /* lignes hors du sous-dossier visé par un dépôt */
   --opacity-unpublished: 0.6;
   /* aperçu de la carte Discord tant qu'elle n'est pas publiée */
   --discord-image-size: 56px;

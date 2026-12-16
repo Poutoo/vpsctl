@@ -82,6 +82,9 @@ const props = defineProps<{
   folder: string;
   /** Le dossier accepte une création (menu du dossier). */
   canCreate: boolean;
+  /** Sous-dossier survolé par un dépôt, et s'il le refuse. */
+  dropPath?: string | null;
+  dropDenied?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -838,8 +841,15 @@ function onDraftBlur() {
               :id="rowId(row.index)"
               :key="entry.path"
               class="row item"
-              :class="{ selected: entry.path === selected }"
+              :class="{
+                selected: entry.path === selected,
+                'drop-target': dropPath === entry.path && !dropDenied,
+                'drop-denied': dropPath === entry.path && dropDenied,
+                'drop-dimmed':
+                  dropPath && dropPath !== entry.path && !dropDenied,
+              }"
               role="row"
+              :data-drop-dir="entry.kind === 'dir' ? entry.path : undefined"
               :data-index="row.index"
               :aria-rowindex="row.index + 2"
               :aria-selected="entry.path === selected"
@@ -1131,6 +1141,22 @@ function onDraftBlur() {
 .item.selected {
   background: var(--color-selection);
   box-shadow: inset var(--border-width-accent) 0 0 var(--color-action);
+}
+
+/* Dépôt sur un sous-dossier : seule sa ligne s'allume, le reste s'atténue. */
+.item.drop-target {
+  background: var(--color-selection);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-action);
+}
+
+/* Refus : pas de rouge, un refus n'est pas un danger. */
+.item.drop-denied {
+  background: var(--color-surface-raised);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-border-strong);
+}
+
+.item.drop-dimmed {
+  opacity: var(--opacity-drop-dimmed);
 }
 
 .name-cell {

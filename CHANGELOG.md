@@ -12,6 +12,12 @@ Catégories : Ajouté, Modifié, Corrigé, Retiré, Sécurité.
 
 ## [Non publié]
 
+### Ajouté
+
+- Dépôt de fichiers et de dossiers sur l'écran Fichiers : glisser depuis l'explorateur du système vers le dossier affiché ou sur la ligne d'un sous-dossier. Au survol, la cible est annoncée, ou refusée avec son propriétaire et ses droits si elle n'est pas inscriptible.
+- Analyse avant tout envoi, annulable, puis synthèse : nombres de fichiers et de dossiers, taille, dossiers fusionnés avec ceux du serveur, éléments ignorés (liens symboliques, illisibles) et refusés (conflit de type, lien sur le serveur, `authorized_keys`), fichiers déjà présents. Les existants sont ignorés par défaut ; les écraser passe par un GO / NO GO. Une très grosse arborescence et la destination `~/.ssh` demandent une case à cocher.
+- Panneau des transferts : un lot par dépôt, une ligne par élément, dépliable par sous-dossier. Un fichier en échec n'arrête pas les autres : « Relancer les échecs » ne renvoie qu'eux. « Annuler le dépôt » garde ce qui est déjà envoyé. Après une perte de liaison, la file reste suspendue ; « Reprendre la file » analyse à nouveau et n'envoie que les fichiers non confirmés.
+
 ## [1.4.0] - 2026-11-06
 
 Ressources du serveur (jalon 13).

@@ -1,7 +1,10 @@
 import { flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as dropApi from "../api/drop";
 import * as api from "../api/files";
+import type { DropPlan } from "../bindings/DropPlan";
+import type { DropProgress } from "../bindings/DropProgress";
 import type { Progress } from "../bindings/Progress";
 import { useNotify } from "../composables/useNotify";
 import * as connectionApi from "../api/connection";
@@ -9,6 +12,7 @@ import { lastToast, linked, lossEvent } from "../testUtils";
 import { cutByLoss, useTransfersStore, type TransferSpec } from "./transfers";
 
 vi.mock("../api/files");
+vi.mock("../api/drop");
 vi.mock("../api/local");
 vi.mock("../api/connection");
 
@@ -356,5 +360,242 @@ describe("perte de liaison", () => {
     const transfers = await twoQueued();
     await connection.disconnect();
     expect(transfers.items).toHaveLength(0);
+  });
+});
+
+describe("dépôts", () => {
+  const dropPlan = (scanId = "s1"): DropPlan => ({
+    scanId,
+    target: "/srv/app",
+    dropped: 2,
+    items: [
+      {
+        name: "assets",
+        kind: "dir",
+        files: 3,
+        dirs: 2,
+        bytes: 300,
+        merge: false,
+      },
+      {
+        name: "notes.md",
+        kind: "file",
+        files: 1,
+        dirs: 0,
+        bytes: 10,
+        merge: false,
+      },
+    ],
+    files: 4,
+    dirs: 2,
+    bytes: 310,
+    ignored: [],
+    refused: [],
+    existing: [],
+    freeBytes: null,
+    large: false,
+    ssh: false,
+  });
+
+  const paths = ["C:\\depot\\assets", "C:\\depot\\notes.md"];
+
+  /** Envois de dépôt lancés : arguments et rappel de progression. */
+  let sends: {
+    scanId: string;
+    item: string;
+    existing: string;
+    only: string[] | null;
+    exclude: string[];
+    onProgress: (event: DropProgress) => void;
+  }[];
+
+  beforeEach(() => {
+    sends = [];
+    vi.mocked(dropApi.dropSend).mockImplementation(
+      async (scanId, item, existing, only, exclude, onProgress) => {
+        sends.push({ scanId, item, existing, only, exclude, onProgress });
+        return `d${sends.length}`;
+      },
+    );
+    vi.mocked(dropApi.dropForget).mockResolvedValue();
+    vi.mocked(dropApi.dropScan).mockImplementation(
+      async (_paths, _dir, onProgress) => {
+        onProgress({ type: "done", plan: dropPlan("s2") });
+        return "s2";
+      },
+    );
+  });
+
+  const progress = (
+    bytesDone: number,
+    confirmed: string[],
+    done = confirmed.length,
+  ): DropProgress => ({
+    type: "progress",
+    filesDone: done,
+    filesTotal: 3,
+    bytesDone,
+    bytesTotal: 300,
+    groups: [
+      { name: "css", done: Math.min(done, 2), total: 2, failed: 0 },
+      { name: "js", done: Math.max(done - 2, 0), total: 1, failed: 0 },
+    ],
+    confirmed,
+  });
+
+  it("envoie les éléments un par un et notifie la fin du lot", async () => {
+    linked();
+    const transfers = useTransfersStore();
+    transfers.enqueueDrop(dropPlan(), paths, "skip");
+    await flushPromises();
+    expect(transfers.items.map((t) => t.status)).toEqual(["active", "queued"]);
+    expect(sends[0]).toMatchObject({
+      scanId: "s1",
+      item: "assets",
+      existing: "skip",
+      only: null,
+      exclude: [],
+    });
+
+    sends[0].onProgress(progress(100, ["css/a.css"]));
+    expect(transfers.items[0]).toMatchObject({ transferred: 100, total: 300 });
+    sends[0].onProgress(progress(300, ["css/b.css", "js/c.js"]));
+    sends[0].onProgress({ type: "done", sent: 3, skipped: 0, failures: [] });
+    await flushPromises();
+    expect(transfers.items.map((t) => t.status)).toEqual(["done", "active"]);
+    expect(useNotify().items).toHaveLength(0);
+
+    sends[1].onProgress({ type: "done", sent: 1, skipped: 0, failures: [] });
+    await flushPromises();
+    expect(lastToast()).toMatchObject({
+      tone: "success",
+      title: "Dépôt terminé",
+    });
+
+    transfers.removeBatch(transfers.batches[0].id);
+    expect(transfers.items).toHaveLength(0);
+    expect(dropApi.dropForget).toHaveBeenCalledWith("s1");
+  });
+
+  it("relance seulement les fichiers en échec", async () => {
+    linked();
+    const transfers = useTransfersStore();
+    transfers.enqueueDrop(dropPlan(), paths, "skip");
+    await flushPromises();
+    sends[0].onProgress(progress(200, ["css/a.css", "css/b.css"]));
+    sends[0].onProgress({
+      type: "done",
+      sent: 2,
+      skipped: 0,
+      failures: [
+        { path: "js/c.js", reason: "permissionDenied", message: null },
+      ],
+    });
+    await flushPromises();
+    sends[1].onProgress({ type: "done", sent: 1, skipped: 0, failures: [] });
+    await flushPromises();
+    expect(transfers.items[0].drop?.failures).toHaveLength(1);
+    expect(lastToast()).toMatchObject({
+      tone: "error",
+      title: "Dépôt partiel",
+    });
+
+    transfers.retryFailures(transfers.batches[0].id);
+    await flushPromises();
+    expect(sends[2]).toMatchObject({
+      item: "assets",
+      only: ["js/c.js"],
+      exclude: ["css/a.css", "css/b.css"],
+    });
+    sends[2].onProgress({
+      type: "progress",
+      filesDone: 1,
+      filesTotal: 1,
+      bytesDone: 100,
+      bytesTotal: 100,
+      groups: [{ name: "js", done: 1, total: 1, failed: 0 }],
+      confirmed: ["js/c.js"],
+    });
+    expect(transfers.items[0]).toMatchObject({ transferred: 300, total: 300 });
+    expect(transfers.items[0].drop?.confirmed).toHaveLength(3);
+  });
+
+  it("annule le lot : l'élément en cours et les suivants", async () => {
+    linked();
+    const transfers = useTransfersStore();
+    transfers.enqueueDrop(dropPlan(), paths, "skip");
+    await flushPromises();
+    await transfers.cancelBatch(transfers.batches[0].id);
+    expect(api.cancelTransfer).toHaveBeenCalledWith("d1");
+    expect(transfers.items[1].status).toBe("cancelled");
+
+    sends[0].onProgress({ type: "cancelled", sent: 1, failures: [] });
+    await flushPromises();
+    expect(transfers.items[0].status).toBe("cancelled");
+    expect(sends).toHaveLength(1);
+  });
+
+  it("suspend le lot à la perte, puis reprend sans renvoyer les confirmés", async () => {
+    const connection = linked();
+    vi.mocked(connectionApi.connect).mockResolvedValue({
+      profileId: "p1",
+      connectedAt: 5,
+      latencyMs: null,
+    });
+    const transfers = useTransfersStore();
+    transfers.enqueueDrop(dropPlan(), paths, "replace");
+    await flushPromises();
+    sends[0].onProgress(progress(150, ["css/a.css"]));
+
+    connection.linkLost(lossEvent());
+    expect(transfers.items.map((t) => [t.status, t.held])).toEqual([
+      ["queued", "loss"],
+      ["queued", "loss"],
+    ]);
+    expect(transfers.batches[0]).toMatchObject({ scanId: null });
+    expect(transfers.batches[0].suspendedAt).not.toBeNull();
+    sends[0].onProgress({ type: "done", sent: 3, skipped: 0, failures: [] });
+    expect(transfers.items[0].status).toBe("queued");
+
+    await connection.reacquire();
+    await flushPromises();
+    expect(sends).toHaveLength(1);
+
+    transfers.resumeQueue();
+    await flushPromises();
+    expect(dropApi.dropScan).toHaveBeenCalledWith(
+      paths,
+      "/srv/app",
+      expect.any(Function),
+    );
+    expect(sends[1]).toMatchObject({
+      scanId: "s2",
+      item: "assets",
+      existing: "skip",
+      exclude: ["css/a.css"],
+    });
+    expect(transfers.batches[0]).toMatchObject({
+      scanId: "s2",
+      suspendedAt: null,
+    });
+
+    sends[1].onProgress({
+      type: "progress",
+      filesDone: 1,
+      filesTotal: 2,
+      bytesDone: 100,
+      bytesTotal: 200,
+      groups: [
+        { name: "css", done: 1, total: 1, failed: 0 },
+        { name: "js", done: 0, total: 1, failed: 0 },
+      ],
+      confirmed: ["css/b.css"],
+    });
+    expect(transfers.items[0].drop?.groups[0]).toMatchObject({
+      name: "css",
+      done: 2,
+      total: 2,
+    });
+    expect(transfers.items[0]).toMatchObject({ transferred: 250 });
   });
 });

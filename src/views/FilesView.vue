@@ -4,13 +4,16 @@
  * route (`/files/home/deploy` ; `/files` = racine) ; la première visite part
  * du dossier personnel. Création et renommage se saisissent dans la liste.
  * Avec `?edition`, le chemin est celui d'un fichier ouvert dans l'éditeur,
- * qui remplace la liste.
+ * qui remplace la liste. Les fichiers et dossiers glissés depuis le poste
+ * se déposent dans le dossier affiché ou sur la ligne d'un sous-dossier.
  */
 import { ContextMenuRoot, ContextMenuTrigger } from "reka-ui";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { onDragDrop, type DragEvent } from "../api/drop";
 import { errorMessage, toAppError } from "../api/errors";
 import type { FileEntry } from "../bindings/FileEntry";
+import DropDialog from "../components/features/DropDialog.vue";
 import FileEditor from "../components/features/FileEditor.vue";
 import FileItinerary from "../components/features/FileItinerary.vue";
 import type { FileAction } from "../components/features/FileMenu.vue";
@@ -32,10 +35,12 @@ import {
   type DraftOutcome,
 } from "../composables/useFileActions";
 import { useNotify } from "../composables/useNotify";
+import { baseName, deniedText, shortPath } from "../dropText";
 import { useTransferActions } from "../composables/useTransferActions";
 import { matchesFilter } from "../listFilter";
 import { isDirLike, parentPath, pathFromSegments } from "../remoteFiles";
 import { useConnectionStore } from "../stores/connection";
+import { useDropStore } from "../stores/drop";
 import { editorRoute, filesRoute, useFilesStore } from "../stores/files";
 import { useProfilesStore } from "../stores/profiles";
 import { useTransfersStore } from "../stores/transfers";
@@ -49,6 +54,7 @@ const { notify } = useNotify();
 const actions = useFileActions();
 const transferActions = useTransferActions();
 const transfers = useTransfersStore();
+const drop = useDropStore();
 
 const server = computed(
   () => profiles.byId(connection.profileId)?.name ?? "VPS",
@@ -293,6 +299,85 @@ const countLabel = computed(() => {
 
 const table = ref<InstanceType<typeof FileTable> | null>(null);
 
+// --- Dépôt depuis le poste ----------------------------------------------------
+
+const listing = ref<HTMLElement | null>(null);
+
+/** Sous-dossier sous le pointeur, ou `null` (dossier affiché). */
+function rowAt(x: number, y: number): string | null {
+  const element = document.elementFromPoint(x, y);
+  return (
+    element?.closest("[data-drop-dir]")?.getAttribute("data-drop-dir") ?? null
+  );
+}
+
+function onDrag(event: DragEvent) {
+  if (editing.value) return;
+  switch (event.type) {
+    case "enter":
+    case "over":
+      drop.over(rowAt(event.x, event.y), event.x, event.y);
+      break;
+    case "drop":
+      void drop.drop(event.paths, rowAt(event.x, event.y));
+      break;
+    case "leave":
+      drop.leave();
+      break;
+  }
+}
+
+let stopDrag: (() => void) | null = null;
+let unmounted = false;
+
+onMounted(async () => {
+  const stop = await onDragDrop(onDrag);
+  if (unmounted) stop();
+  else stopDrag = stop;
+});
+
+onBeforeUnmount(() => {
+  unmounted = true;
+  stopDrag?.();
+  drop.leave();
+});
+
+const hover = computed(() => (editing.value ? null : drop.hover));
+const hoverDenied = computed(() => drop.denied(hover.value?.target ?? null));
+
+/** Étiquette de la cible : position et textes. */
+const callout = computed(() => {
+  const current = hover.value;
+  if (!current) return null;
+  const name = baseName(current.path);
+  const rect = listing.value?.getBoundingClientRect();
+  const style =
+    current.zone === "row" && rect
+      ? {
+          left: "var(--sp-6)",
+          top: `calc(${current.y - rect.top}px + var(--sp-5))`,
+        }
+      : { left: "50%", bottom: "var(--sp-7)", transform: "translateX(-50%)" };
+  if (hoverDenied.value && current.target) {
+    const user = profiles.byId(connection.profileId)?.user ?? null;
+    return {
+      denied: true,
+      style,
+      tag: "Dépôt refusé · non inscriptible",
+      title: `${name} n'est pas inscriptible.`,
+      text: deniedText(current.target, user),
+    };
+  }
+  return {
+    denied: false,
+    style,
+    tag:
+      current.zone === "row" ? "Zone de dépôt · sous-dossier" : "Zone de dépôt",
+    title: `Déposer dans ${name}`,
+    text: shortPath(current.path, files.home),
+  };
+});
+
 /** Titre de l'erreur de lecture, selon sa cause. */
 const errorTitle = computed(() => {
   switch (files.error?.kind) {
@@ -359,10 +444,16 @@ const errorTitle = computed(() => {
     </div>
 
     <section
+      ref="listing"
       class="listing"
-      :class="{ frozen: connection.lost }"
+      :class="{
+        frozen: connection.lost,
+        'drop-zone': hover?.zone === 'list' && !hoverDenied,
+        'drop-refused': hover?.zone === 'list' && hoverDenied,
+      }"
       aria-label="Dossier"
       :aria-busy="files.loading"
+      data-testid="files-listing"
     >
       <StateMessage
         v-if="files.error"
@@ -426,6 +517,8 @@ const errorTitle = computed(() => {
         :draft-busy="draftBusy"
         :folder="files.path ?? '/'"
         :can-create="canCreate"
+        :drop-path="hover?.zone === 'row' ? hover.path : null"
+        :drop-denied="hoverDenied"
         @select="(path) => (files.selected = path)"
         @open="openEntry"
         @up="goUp"
@@ -468,9 +561,28 @@ const errorTitle = computed(() => {
           @click="files.refresh()"
         />
       </footer>
+
+      <div
+        v-if="callout"
+        class="callout"
+        :class="{ denied: callout.denied }"
+        :style="callout.style"
+        role="status"
+        data-testid="drop-callout"
+      >
+        <span class="caps callout-tag">
+          <AppIcon :name="callout.denied ? 'lock' : 'download'" />
+          {{ callout.tag }}
+        </span>
+        <strong class="callout-title">{{ callout.title }}</strong>
+        <span class="callout-text" :class="{ mono: !callout.denied }">{{
+          callout.text
+        }}</span>
+      </div>
     </section>
 
     <TransferPanel v-if="transfers.items.length > 0" />
+    <DropDialog />
   </div>
 </template>
 
@@ -513,6 +625,7 @@ const errorTitle = computed(() => {
 }
 
 .listing {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -524,6 +637,61 @@ const errorTitle = computed(() => {
 
 .table {
   flex: 1;
+}
+
+/* Dépôt dans le dossier affiché : cadre ambre autour de la liste. */
+.listing.drop-zone {
+  border-color: var(--color-action);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-action);
+}
+
+.listing.drop-refused {
+  border-color: var(--color-border-strong);
+}
+
+/* Étiquette de la cible : ce qui sera fait au relâcher. */
+.callout {
+  position: absolute;
+  z-index: var(--z-menu);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  width: var(--drop-callout-width);
+  max-width: calc(100% - 2 * var(--sp-4));
+  padding: var(--sp-3);
+  background: var(--color-surface-raised);
+  border: var(--border-width) solid var(--color-action);
+  box-shadow: var(--shadow-overlay);
+  pointer-events: none;
+}
+
+.callout.denied {
+  border-color: var(--color-border-strong);
+}
+
+.callout-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--color-action);
+}
+
+.denied .callout-tag {
+  color: var(--color-text-muted);
+}
+
+.callout-title {
+  font-size: var(--fs-md);
+}
+
+.callout-text {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.callout-text.mono {
+  font-family: var(--font-mono);
 }
 
 /* LOS : rien n'est effacé, contour pointillé et contenu atténué. */
