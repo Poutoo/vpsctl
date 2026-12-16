@@ -48,15 +48,15 @@ Maquettes : `docs/design/planche III/`.
 
 Maquettes : `docs/design/planche VI/`.
 
-- [ ] Jalon 10 : préférences
-  - [ ] Fichier de préférences séparé des profils, lecture tolérante ; onglets Profils / Préférences dans les Réglages
-  - [ ] Fond d'écran personnalisable : image PNG, JPEG ou WebP copiée dans le dossier de configuration, assombrissement réglable, couleurs d'origine, retour au fond fourni
-  - [ ] Discord Rich Presence : désactivée par défaut, état « En liaison » ou « Au sol », uniquement dans l'application installée
+- [x] Jalon 10 : préférences
+  - [x] Fichier de préférences séparé des profils, lecture tolérante ; onglets Profils / Préférences dans les Réglages
+  - [x] Fond d'écran personnalisable : image PNG, JPEG ou WebP copiée dans le dossier de configuration, assombrissement réglable, couleurs d'origine, retour au fond fourni
+  - [x] Discord Rich Presence : désactivée par défaut, état « En liaison » ou « Au sol », uniquement dans l'application installée
 
 ## v1.3
 
-- [y] Jalon 11 : gestion `docker compose` (up/down sur un dossier de projet)
-- [y] Jalon 12 : édition de fichiers texte
+- [x] Jalon 11 : gestion `docker compose` (up/down sur un dossier de projet)
+- [x] Jalon 12 : édition de fichiers texte
 
 ## v1.4 « Ressources »
 
