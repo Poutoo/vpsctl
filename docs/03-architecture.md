@@ -4,6 +4,8 @@ Statut : backend et frontend définis.
 
 ## Vue d'ensemble
 
+Le dépôt Rust est un espace de travail Cargo : l'application (`src-tauri/`) et `src-tauri/mcp/` (crate `atlas-mcp`). Ce dernier fournit une bibliothèque partagée (protocole entre le relais et Atlas, nom et vérification du canal local) et le binaire `atlas-mcp`, relais MCP sur stdio lancé par Claude Desktop ou Claude Code. Le relais ne dépend ni de Tauri, ni de SSH : il transmet les appels d'outils à Atlas en cours d'exécution, seul à détenir la liaison (voir `docs/04-contrat-commandes.md`, « Accès pour Claude (MCP) »).
+
 ```
 Frontend Vue
    │  invoke() et Channel
@@ -72,6 +74,11 @@ src-tauri/src/
 │   ├── settings.rs   seuils par profil (resource-thresholds.json), validation, lecture tolérante
 │   └── analysis.rs   analyse Docker à la demande sur le registre des flux : collecte de la sortie, résultat
 ├── secrets.rs
+├── mcp/
+│   ├── mod.rs        McpHub : canal local ouvert tant que l'accès est activé, relais reliés, appels d'outils
+│   ├── settings.rs   réglages (mcp.json), profils exposés, validation des dossiers accessibles (fonctions pures)
+│   ├── journal.rs    journal des appels (mcp-journal.jsonl) : ajout, rétention, lecture tolérante
+│   └── tools.rs      exécution des outils (atlas_status), sans dépendance au canal
 └── commands/
     ├── compose.rs
     ├── connection.rs
@@ -519,5 +526,6 @@ Installateurs produits par `npm run tauri build` (`bundle.targets`) : NSIS sous 
 - Sous Linux, la fenêtre est rattachée à son entrée de menu par le nom de l'exécutable (GTK sans identifiant d'application, `StartupWMClass=atlas-vps`).
 - NSIS : installation pour l'utilisateur courant (`%LOCALAPPDATA%\Atlas`), en français, icône de l'installateur et du désinstalleur `icons/icon.ico`.
 - .deb : Tauri déclare `libwebkit2gtk-4.1-0` et `libgtk-3-0` ; `libdbus-1-3` (lié par `tao`) est ajouté. `gnome-keyring | org.freedesktop.secrets` est recommandé : sans service Secret Service, la passphrase ne peut pas être mémorisée.
+- `atlas-mcp` est livré à côté de l'exécutable (`bundle.externalBin`) : `npm run build:mcp` le compile en release et le copie dans `src-tauri/binaries/` sous le nom suffixé de la cible attendu par Tauri, avant `tauri build` (et dans le workflow de publication).
 - Icônes : `npm run icons` (voir `scripts/icons.js`) ; l'entrée 16 × 16 du .ico et `16x16.png` viennent de `atlas-icone-16.svg`. Le .deb installe les PNG de `bundle.icon` dans `hicolor/<taille>/apps/atlas-vps.png` ; `icon.png` (512 px) y figure car Tauri range `128x128@2x.png` dans `256x256@2`, dossier que les thèmes d'icônes ne lisent pas.
 - Profil `release` : `opt-level = 3`, LTO, une seule unité de compilation, symboles retirés ; pas de `panic = "abort"` (une panique n'arrête que sa tâche).

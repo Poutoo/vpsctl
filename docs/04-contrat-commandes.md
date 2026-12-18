@@ -859,6 +859,96 @@ presence_retry(): void                         // nouvelle tentative immédiate 
 - **Limite de fréquence** : 5 mises à jour d'activité par 20 secondes (documentation de Discord : Game SDK, `UpdateActivity` ; objet Activity des événements du gateway). Fenêtre glissante comptée sur tous les envois, effacements compris ; une phase qui change plus vite est regroupée et seule la dernière part.
 - **Effacement** : `SET_ACTIVITY` avec `activity: null` (la documentation RPC ne décrit pas l'effacement ; c'est la forme employée par les deux crates citées), puis trame CLOSE. À la désactivation (dans la limite de fréquence) et à la fermeture de l'application (aussitôt, en 1 s au plus).
 
+## Accès pour Claude (MCP)
+
+Claude Desktop et Claude Code lancent `atlas-mcp`, un petit relais (serveur MCP sur stdio) qui ne parle qu'à Atlas en cours d'exécution, par un canal local réservé au compte. Atlas garde l'unique liaison SSH, les garde-fous et les confirmations ; le relais ne connaît ni profil, ni clé, ni serveur. Maquettes : `docs/design/planche IX/`. Tests : `docs/tests-jalon-15.md`.
+
+```ts
+mcp_status(): McpStatus
+mcp_set_enabled(enabled: boolean): McpStatus            // enregistre puis ouvre ou ferme le canal ; Io si l'enregistrement échoue
+mcp_retry(): McpStatus                                  // nouvelle ouverture du canal après `unavailable`
+mcp_settings(): McpSettings
+mcp_set_exposed(profileId: string, exposed: boolean): McpSettings
+mcp_set_folders(profileId: string, folders: string[]): McpSettings   // liste complète ; InvalidInput si un dossier est refusé
+mcp_set_services(profileId: string, services: ServiceFamilies): McpSettings
+mcp_install(): McpInstall
+mcp_journal(): JournalEntry[]                           // plus récente en premier
+mcp_journal_clear(): void                               // après GO / NO GO dans l'interface
+// Événements : `mcp-status` (McpStatus) à chaque changement ; `mcp-journal` (JournalEntry) à chaque entrée ajoutée.
+```
+
+### Réglages (`mcp.json`)
+
+- Fichier du dossier de configuration, écrit atomiquement, lecture tolérante comme `preferences.json` : fichier absent ou invalide → `{ "version": 1, "enabled": false, "profiles": {} }` ; une entrée de profil invalide est ignorée sans toucher aux autres.
+- **Désactivé par défaut.** Tant que `enabled` est faux, aucun canal n'est ouvert.
+- `profiles` est indexé par identifiant de profil : `{ exposed, folders, services }`. Exposer un profil pour la première fois lui donne `folders: ["~"]` et les trois familles de services ; le retirer de l'exposition garde son périmètre. Supprimer un profil supprime son entrée.
+- **Dossiers accessibles** (`mcp_set_folders`), chacun : chemin absolu (`/…`), `~` ou `~/…` ; 4 096 caractères au plus, sans caractère de contrôle ; barre finale retirée ; composants `.` et `..` refusés ; doublons retirés ; 32 dossiers au plus. Refusés avec leur raison : `/` (« trop large ») et `~/.ssh` ou tout ce qui est dessous (« toujours exclu »). Un dossier parent de `~/.ssh` (`~`, `/home`) est accepté : `~/.ssh` reste exclu à la résolution des chemins (jalon 16). L'existence n'est pas vérifiée (le profil peut ne pas être connecté).
+- **Services visibles** : trois familles (`docker`, `systemd`, `compose`), utilisées à partir du jalon 16.
+
+### Canal local
+
+- Ouvert seulement quand l'accès est activé ; fermé à la désactivation et à la fermeture d'Atlas. Fermer le canal coupe tous les relais reliés ; un appel en cours reçoit une erreur.
+- **Windows** : tube nommé `\\.\pipe\atlas-vps-mcp-<SID du compte>`, créé avec une liste d'accès qui n'autorise que le SID du compte, clients distants refusés, première instance exigée. Le relais vérifie, avant d'envoyer quoi que ce soit, que le propriétaire du tube est son propre SID.
+- **Linux** : socket Unix `$XDG_RUNTIME_DIR/atlas-vps/mcp.sock`, dossier en `0700`, socket en `0600`. Sans `XDG_RUNTIME_DIR`, le canal n'est pas ouvert (`unavailable`). Les deux côtés vérifient l'UID de l'autre (`SO_PEERCRED`). Une socket existante qui répond appartient à une autre instance (`unavailable`) ; une socket qui ne répond pas est un reste et est remplacée.
+- Canal déjà pris (autre fenêtre d'Atlas) ou impossible à ouvrir : état `unavailable` avec le message, l'accès reste activé ; `mcp_retry` retente.
+- 8 relais reliés au plus ; au-delà, la connexion est refusée.
+
+### Protocole entre le relais et Atlas
+
+Lignes JSON (une par message, 1 Mio au plus ; au-delà la connexion est fermée).
+
+```ts
+// relais → Atlas
+{ type: "hello", relay: string, client: { name: string, version: string } }   // version du relais, client déclaré par Claude à l'initialisation MCP
+{ type: "call", id: number, tool: string, arguments: object }
+// Atlas → relais
+{ type: "welcome", atlas: string }
+{ type: "refused", message: string }                       // puis fermeture (versions différentes, trop de relais)
+{ type: "result", id: number, ok: true, content: object }
+{ type: "result", id: number, ok: false, message: string }
+```
+
+- Le relais et Atlas viennent du même installateur : une version différente est refusée (« Versions différentes d'Atlas et d'atlas-mcp : redémarrez Claude après la mise à jour d'Atlas. »).
+- Le relais se relie au démarrage, puis toutes les 5 s tant qu'il ne l'est pas, et aussitôt à chaque appel d'outil. C'est ce qui fait apparaître « Claude connecté » dans Atlas.
+
+### Côté Claude (MCP)
+
+- Serveur MCP `atlas` sur stdio (JSON-RPC 2.0, crate `rmcp`). La liste des outils est servie par le relais, même Atlas fermé.
+- **Outil `atlas_status`** (sans argument ; un argument inconnu → refus) : état de la liaison et périmètre, renvoyé en texte JSON et en contenu structuré :
+
+```ts
+{
+  atlas: string                       // version
+  link: "connected" | "lost" | "none"
+  lostSince: string | null            // HH:MM:SS, liaison perdue
+  exposed: boolean                    // profil connecté exposé
+  profile: { name: string, user: string, host: string } | null   // seulement si exposé
+  folders: string[]                   // dossiers accessibles du profil exposé
+  excluded: ["~/.ssh"]
+  services: ServiceFamilies | null
+}
+```
+
+- Un profil connecté mais non exposé ne révèle ni nom, ni hôte, ni périmètre.
+- Erreurs renvoyées à Claude comme résultat d'outil en erreur (`isError`), en français :
+  - Atlas fermé, accès désactivé ou canal introuvable : « Atlas n'est pas ouvert, ou l'accès pour Claude est désactivé (Réglages › Claude). »
+  - Délai de 30 s dépassé : « Atlas n'a pas répondu à temps. »
+  - Outil inconnu : refus « Outil inconnu : <nom>. »
+- Claude n'agit que sur le profil auquel Atlas est connecté ; il ne peut ni se connecter, ni changer de profil.
+
+### Journal
+
+- Une entrée par appel d'outil reçu par Atlas, réussi, refusé ou en erreur, après la réponse : heure, client (`client.name` du `hello`), profil connecté (identifiant et nom, ou rien), outil, arguments (JSON compact, 1 024 caractères au plus), résultat, cause d'un refus ou d'une erreur, durée. **Le contenu renvoyé à Claude n'est jamais enregistré.**
+- Fichier `mcp-journal.jsonl` du dossier de configuration, une ligne par entrée, ajoutée en fin de fichier. Au démarrage et quand il dépasse 5 000 entrées, il est réécrit atomiquement sans les entrées de plus de 30 jours ni au-delà des 5 000 plus récentes. Une ligne illisible est ignorée.
+- Les appels rejetés avant Atlas (Atlas fermé, accès désactivé) ne sont pas journalisés : rien ne les reçoit.
+
+### Installation (`mcp_install`)
+
+- `program` : chemin de `atlas-mcp` (`atlas-mcp.exe` sous Windows) à côté de l'exécutable d'Atlas, `null` s'il est absent. Installé par les installateurs (`bundle.externalBin`).
+- `appImage` : vrai si Atlas tourne depuis une AppImage (variable `APPIMAGE`) ; le chemin change alors à chaque lancement.
+- `claudeCode` : `claude mcp add --scope user atlas -- "<program>"`.
+- `claudeDesktop` : `{ "mcpServers": { "atlas": { "command": "<program>" } } }`, mis en forme, chemin échappé pour JSON.
+
 ## Structures
 
 ```ts
@@ -1199,3 +1289,25 @@ interface KeyPresence { line: number; options: string[] }
 ```
 
 `sshAccess` est vrai pour `~/.ssh`, pour ses parents jusqu'au dossier personnel exclu, et pour `~/.ssh/authorized_keys`. Le chemin comparé est celui du dossier listé résolu (`realpath`) suivi du nom : un dossier atteint par un lien symbolique est reconnu. L'interface affiche alors un avertissement dans le GO / NO GO et exige une case à cocher.
+
+```ts
+type McpState = "disabled" | "waiting" | "connected" | "unavailable"
+interface McpStatus { state: McpState; clients: McpClient[]; message: string | null }   // message : cause de `unavailable`
+interface McpClient { name: string; version: string; since: number }                   // since : ms depuis l'époque Unix
+interface McpSettings { enabled: boolean; profiles: Record<string, ProfileAccess> }
+interface ProfileAccess { exposed: boolean; folders: string[]; services: ServiceFamilies }
+interface ServiceFamilies { docker: boolean; systemd: boolean; compose: boolean }
+interface McpInstall { program: string | null; appImage: boolean; claudeCode: string | null; claudeDesktop: string | null }
+type JournalOutcome = "ok" | "refused" | "error"
+interface JournalEntry {
+  at: number                // ms depuis l'époque Unix
+  client: string
+  profileId: string | null
+  profileName: string | null
+  tool: string
+  arguments: string
+  outcome: JournalOutcome
+  detail: string | null     // cause d'un refus ou d'une erreur
+  durationMs: number
+}
+```

@@ -86,6 +86,8 @@ Maquettes : `docs/design/planche VIII/` (source : « Atlas Celeste - Planche VII
 
 ### v1.6 « Accès pour Claude » (lecture)
 
+Maquettes : `docs/design/planche IX/` (prompt de la planche dans `prompt-claude-design.md`, captures validées à la main). Contrat : `docs/04-contrat-commandes.md`, « Accès pour Claude (MCP) ». Tests : `docs/tests-jalon-15.md`.
+
 - [ ] Jalon 15 : fondations du serveur MCP
   - [ ] Architecture : petit serveur MCP lancé par le client (stdio), qui ne parle qu'à Atlas en cours d'exécution par un canal local réservé au compte (tube nommé sous Windows, socket Unix sous Linux) ; Atlas garde l'unique connexion SSH, les garde-fous et les confirmations. Aucun port réseau. Atlas fermé ou hors liaison : erreur claire côté Claude
   - [ ] Désactivé par défaut, activé dans les Réglages ; profils exposés choisis un par un ; repère « Claude connecté » dans la barre d'état
