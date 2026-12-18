@@ -1,0 +1,27 @@
+[package]
+name = "atlas-mcp"
+version = "0.0.0"
+description = "Relais MCP d'Atlas : serveur MCP sur stdio qui transmet les appels d'outils à Atlas en cours d'exécution"
+authors = ["Poutoo"]
+edition = "2021"
+publish = false
+
+[lib]
+name = "atlas_mcp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "atlas-mcp"
+path = "src/main.rs"
+
+[dependencies]
+rmcp = { version = "3.16.0", features = ["server", "transport-io"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+tokio = { version = "1.53.2", features = ["net", "time", "sync", "rt", "macros", "io-util", "io-std"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading"] }
