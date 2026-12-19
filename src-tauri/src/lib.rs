@@ -7,6 +7,7 @@ pub mod config;
 pub mod docker;
 pub mod editor;
 pub mod error;
+pub mod mcp;
 pub mod preferences;
 pub mod presence;
 pub mod resources;
@@ -67,7 +68,24 @@ pub fn run() {
             );
             tauri::async_runtime::spawn(task);
 
+            // Accès pour Claude : canal local ouvert si l'accès est activé.
+            let (on_status, on_journal) = (app.handle().clone(), app.handle().clone());
+            let mcp = mcp::McpHub::new(
+                &config_dir,
+                &app.package_info().version.to_string(),
+                state.link_source(),
+                Arc::new(move |status| {
+                    let _ = on_status.emit(mcp::STATUS_EVENT, status);
+                }),
+                Arc::new(move |entry| {
+                    let _ = on_journal.emit(mcp::JOURNAL_EVENT, entry);
+                }),
+            );
+            let starter = mcp.clone();
+            tauri::async_runtime::spawn(async move { starter.apply() });
+
             app.manage(state);
+            app.manage(mcp);
             app.manage(preferences);
             app.manage(presence);
             Ok(())
@@ -157,6 +175,16 @@ pub fn run() {
             commands::resources::resource_thresholds_reset,
             commands::resources::docker_analyze,
             commands::resources::docker_analyze_stop,
+            commands::mcp::mcp_status,
+            commands::mcp::mcp_set_enabled,
+            commands::mcp::mcp_retry,
+            commands::mcp::mcp_settings,
+            commands::mcp::mcp_set_exposed,
+            commands::mcp::mcp_set_folders,
+            commands::mcp::mcp_set_services,
+            commands::mcp::mcp_install,
+            commands::mcp::mcp_journal,
+            commands::mcp::mcp_journal_clear,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
@@ -165,6 +193,9 @@ pub fn run() {
             // processus ne reste sur le serveur), la liaison fermée et
             // l'activité Discord effacée.
             if let RunEvent::Exit = event {
+                if let Some(mcp) = app.try_state::<mcp::McpHub>() {
+                    mcp.shutdown();
+                }
                 if let (Some(state), Some(presence)) = (
                     app.try_state::<state::AppState>(),
                     app.try_state::<presence::Presence>(),

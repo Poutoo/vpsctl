@@ -8,6 +8,7 @@ pub mod drop;
 pub mod editor;
 pub mod files;
 pub mod logs;
+pub mod mcp;
 pub mod preferences;
 pub mod presence;
 pub mod resources;

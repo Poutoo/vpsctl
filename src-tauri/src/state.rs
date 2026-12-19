@@ -29,6 +29,8 @@ use crate::compose::{self, ProjectMemory};
 use crate::config::{Profile, ProfileStore};
 use crate::docker::ContainerList;
 use crate::error::AppError;
+use crate::mcp::tools::{LinkSnapshot, LinkState, ProfileRef};
+use crate::mcp::{BoxFuture, LinkSource};
 use crate::presence::{LinkPhase, PhaseState};
 use crate::resources::analysis::{self, AnalysisKind, AnalysisSink};
 use crate::resources::monitor::{self, RemoteProbe};
@@ -130,7 +132,11 @@ enum Link {
     },
     Connected(Active),
     /// Liaison perdue, jusqu'à la prochaine connexion ou déconnexion.
-    Lost,
+    /// `since` : millisecondes depuis l'epoch Unix.
+    Lost {
+        profile_id: String,
+        since: u64,
+    },
 }
 
 /// Propriétaire exclusif d'un flux : un script, ou un projet compose, n'a
@@ -324,7 +330,7 @@ impl AppState {
 
     async fn linked_profile(&self) -> Option<String> {
         match &*self.link.lock().await {
-            Link::Idle | Link::Lost => None,
+            Link::Idle | Link::Lost { .. } => None,
             Link::Connecting { profile_id, .. } => Some(profile_id.clone()),
             Link::Connected(active) => Some(active.profile_id.clone()),
         }
@@ -432,11 +438,19 @@ impl AppState {
         tokio::join!(self.stop_all_streams(), self.cancel_all_transfers());
         let previous = std::mem::replace(&mut *self.link.lock().await, Link::Idle);
         match previous {
-            Link::Idle | Link::Lost => {}
+            Link::Idle | Link::Lost { .. } => {}
             Link::Connecting { abort, .. } => abort.abort(),
             Link::Connected(active) => close_active(active).await,
         }
         set_phase(&self.phase, LinkPhase::Ground);
+    }
+
+    /// Vue de la liaison pour l'accès pour Claude (`mcp`).
+    pub fn link_source(&self) -> Arc<dyn LinkSource> {
+        Arc::new(LinkView {
+            link: self.link.clone(),
+            profiles: self.profiles.clone(),
+        })
     }
 
     /// Liaison active, ou `None`. Une liaison fermée dont la perte n'est pas
@@ -453,7 +467,7 @@ impl AppState {
     pub async fn connection(&self) -> Result<Arc<Connection>, AppError> {
         match &*self.link.lock().await {
             Link::Connected(active) => Ok(active.connection.clone()),
-            Link::Lost => Err(AppError::LinkLost),
+            Link::Lost { .. } => Err(AppError::LinkLost),
             _ => Err(AppError::NotConnected),
         }
     }
@@ -498,7 +512,7 @@ impl AppState {
     async fn connected_profile(&self) -> Result<String, AppError> {
         match &*self.link.lock().await {
             Link::Connected(active) => Ok(active.profile_id.clone()),
-            Link::Lost => Err(AppError::LinkLost),
+            Link::Lost { .. } => Err(AppError::LinkLost),
             _ => Err(AppError::NotConnected),
         }
     }
@@ -1095,6 +1109,44 @@ struct LinkWatch {
     phase: Arc<watch::Sender<PhaseState>>,
 }
 
+/// Liaison vue par les outils de Claude : état et profil, sans détenir le
+/// verrou au-delà de la lecture.
+struct LinkView {
+    link: Arc<tokio::sync::Mutex<Link>>,
+    profiles: ProfileStore,
+}
+
+impl LinkSource for LinkView {
+    fn snapshot(&self) -> BoxFuture<'_, LinkSnapshot> {
+        Box::pin(async move {
+            let (link, profile_id) = match &*self.link.lock().await {
+                Link::Connected(active) if !active.connection.is_closed() => {
+                    (LinkState::Connected, Some(active.profile_id.clone()))
+                }
+                Link::Connected(active) => (
+                    LinkState::Lost {
+                        since: now_millis(),
+                    },
+                    Some(active.profile_id.clone()),
+                ),
+                Link::Lost { profile_id, since } => {
+                    (LinkState::Lost { since: *since }, Some(profile_id.clone()))
+                }
+                Link::Idle | Link::Connecting { .. } => (LinkState::None, None),
+            };
+            let profile = profile_id
+                .and_then(|id| self.profiles.get(&id).ok())
+                .map(|p| ProfileRef {
+                    id: p.id,
+                    name: p.name,
+                    user: p.user,
+                    host: p.host,
+                });
+            LinkSnapshot { link, profile }
+        })
+    }
+}
+
 /// Attend la perte de la liaison `generation`. Si elle est toujours la
 /// liaison active, la passe à `Lost`, émet l'événement (une fois : le signal
 /// n'est publié qu'une fois et l'état ne quitte `Connected` qu'une fois), puis
@@ -1107,9 +1159,16 @@ async fn watch_link(watch: LinkWatch, signal: LossSignal, generation: u64) {
         if !current {
             return;
         }
-        let Link::Connected(active) = std::mem::replace(&mut *link, Link::Lost) else {
+        let lost = Link::Lost {
+            profile_id: String::new(),
+            since: now_millis(),
+        };
+        let Link::Connected(active) = std::mem::replace(&mut *link, lost) else {
             return;
         };
+        if let Link::Lost { profile_id, .. } = &mut *link {
+            profile_id.clone_from(&active.profile_id);
+        }
         active
     };
     active.latency_task.abort();

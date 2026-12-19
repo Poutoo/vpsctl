@@ -37,6 +37,7 @@ ts-rs = "12.0.1"
 uuid = { version = "1.28.0", features = ["v4"] }
 zeroize = "1.9.1"
 tokio = { version = "1.53.2", features = ["net", "time", "sync", "rt", "macros", "fs", "io-util"] }
+atlas-mcp = { path = "mcp" }
 
 [dev-dependencies]
 # Temps virtuel pour les tests de la présence Discord (relances, limite de fréquence).

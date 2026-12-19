@@ -899,16 +899,18 @@ Lignes JSON (une par message, 1 Mio au plus ; au-delà la connexion est fermée)
 
 ```ts
 // relais → Atlas
-{ type: "hello", relay: string, client: { name: string, version: string } }   // version du relais, client déclaré par Claude à l'initialisation MCP
+{ type: "hello", protocol: number, client: { name: string, version: string } | null }   // premier message ; client null avant l'initialisation MCP
+{ type: "client", client: { name: string, version: string } }   // client déclaré par Claude après coup
 { type: "call", id: number, tool: string, arguments: object }
 // Atlas → relais
 { type: "welcome", atlas: string }
-{ type: "refused", message: string }                       // puis fermeture (versions différentes, trop de relais)
+{ type: "refused", message: string }                       // puis fermeture (protocoles différents, trop de relais)
 { type: "result", id: number, ok: true, content: object }
 { type: "result", id: number, ok: false, message: string }
 ```
 
-- Le relais et Atlas viennent du même installateur : une version différente est refusée (« Versions différentes d'Atlas et d'atlas-mcp : redémarrez Claude après la mise à jour d'Atlas. »).
+- Le relais et Atlas viennent du même installateur et partagent un numéro de protocole (1) : un autre numéro est refusé (« Versions différentes d'Atlas et d'atlas-mcp : redémarrez Claude après la mise à jour d'Atlas. »). Plus de 8 relais : « Trop de clients Claude sont reliés à Atlas. »
+- Un relais qui n'envoie pas `hello` dans les 5 s est coupé sans être listé. Nom et version du client sont nettoyés (caractères de contrôle retirés, 64 et 32 caractères au plus) ; sans nom : « Client inconnu ».
 - Le relais se relie au démarrage, puis toutes les 5 s tant qu'il ne l'est pas, et aussitôt à chaque appel d'outil. C'est ce qui fait apparaître « Claude connecté » dans Atlas.
 
 ### Côté Claude (MCP)
@@ -920,7 +922,7 @@ Lignes JSON (une par message, 1 Mio au plus ; au-delà la connexion est fermée)
 {
   atlas: string                       // version
   link: "connected" | "lost" | "none"
-  lostSince: string | null            // HH:MM:SS, liaison perdue
+  lostSince: string | null            // ISO 8601 UTC (2026-12-18T21:02:10Z), liaison perdue
   exposed: boolean                    // profil connecté exposé
   profile: { name: string, user: string, host: string } | null   // seulement si exposé
   folders: string[]                   // dossiers accessibles du profil exposé
@@ -934,6 +936,7 @@ Lignes JSON (une par message, 1 Mio au plus ; au-delà la connexion est fermée)
   - Atlas fermé, accès désactivé ou canal introuvable : « Atlas n'est pas ouvert, ou l'accès pour Claude est désactivé (Réglages › Claude). »
   - Délai de 30 s dépassé : « Atlas n'a pas répondu à temps. »
   - Outil inconnu : refus « Outil inconnu : <nom>. »
+  - Argument fourni à `atlas_status` : refus « Cet outil ne prend aucun argument. »
 - Claude n'agit que sur le profil auquel Atlas est connecté ; il ne peut ni se connecter, ni changer de profil.
 
 ### Journal

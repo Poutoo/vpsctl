@@ -56,7 +56,7 @@ Les tests E2E (`e2e/specs/jalon-15/`) automatisent ces cas sous Windows, contre 
 - [ ] Profil `vps` connecté et exposé : `link: "connected"`, `exposed: true`, nom, utilisateur, hôte, dossiers, `excluded: ["~/.ssh"]`, familles.
 - [ ] Profil connecté non exposé : `exposed: false`, `profile`, `folders` et `services` vides ; ni nom ni hôte dans la réponse.
 - [ ] Aucune liaison (écran de connexion) : `link: "none"`.
-- [ ] Liaison perdue (couper le réseau ou arrêter la cible) : `link: "lost"`, `lostSince` à l'heure de la perte.
+- [ ] Liaison perdue (couper le réseau ou arrêter la cible) : `link: "lost"`, `lostSince` à l'heure de la perte (ISO 8601 UTC).
 - [ ] Argument inconnu (`{"x": 1}`) : refus. Outil inconnu (`atlas_lire`) : « Outil inconnu : atlas_lire. »
 - [ ] Atlas fermé : « Atlas n'est pas ouvert, ou l'accès pour Claude est désactivé (Réglages › Claude). »
 - [ ] Versions différentes (test Rust du protocole) : refus avec « Versions différentes d'Atlas et d'atlas-mcp… ».

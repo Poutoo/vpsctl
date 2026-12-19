@@ -8,6 +8,7 @@ use zeroize::Zeroizing;
 
 use crate::config::Profile;
 use crate::error::AppError;
+use crate::mcp::McpHub;
 use crate::ssh::{ConnectStep, ServerInfo};
 use crate::state::{AppState, ConnectionInfo};
 
@@ -22,8 +23,15 @@ pub fn save_profile(state: State<'_, AppState>, profile: Profile) -> Result<Prof
 }
 
 #[tauri::command]
-pub async fn delete_profile(state: State<'_, AppState>, id: String) -> Result<(), AppError> {
-    state.delete_profile(&id).await
+pub async fn delete_profile(
+    state: State<'_, AppState>,
+    mcp: State<'_, McpHub>,
+    id: String,
+) -> Result<(), AppError> {
+    state.delete_profile(&id).await?;
+    // Profil déjà supprimé : une entrée restée dans mcp.json n'expose rien.
+    let _ = mcp.forget_profile(&id);
+    Ok(())
 }
 
 #[tauri::command]
