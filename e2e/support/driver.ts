@@ -8,7 +8,12 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { CACHE_DIR, NATIVE_DRIVER_PORT, TAURI_DRIVER_PORT } from "./env.ts";
+import {
+  CACHE_DIR,
+  MCP_INSTANCE,
+  NATIVE_DRIVER_PORT,
+  TAURI_DRIVER_PORT,
+} from "./env.ts";
 
 /** Clé d'EdgeUpdate du runtime WebView2 « Evergreen ». */
 const WEBVIEW2_CLIENT = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
@@ -114,7 +119,11 @@ export async function startTauriDriver(
       "--native-driver",
       edgeDriver,
     ],
-    { stdio: ["ignore", "inherit", "inherit"] },
+    {
+      stdio: ["ignore", "inherit", "inherit"],
+      // Transmise jusqu'à l'application : canal local séparé.
+      env: { ...process.env, [MCP_INSTANCE.variable]: MCP_INSTANCE.value },
+    },
   );
   await waitForPort(TAURI_DRIVER_PORT, 15_000);
   return child;

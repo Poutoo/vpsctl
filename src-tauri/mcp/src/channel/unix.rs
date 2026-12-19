@@ -11,14 +11,14 @@ pub type ClientStream = UnixStream;
 pub type ServerStream = UnixStream;
 
 const DIR: &str = "atlas-vps";
-const SOCKET: &str = "mcp.sock";
+const SOCKET: &str = "mcp";
 
 fn uid() -> u32 {
     // SAFETY : getuid n'échoue jamais.
     unsafe { libc::getuid() }
 }
 
-fn socket_path(runtime_dir: Option<String>) -> io::Result<PathBuf> {
+fn socket_path(runtime_dir: Option<String>, instance: &str) -> io::Result<PathBuf> {
     let base = runtime_dir
         .filter(|dir| dir.starts_with('/'))
         .ok_or_else(|| {
@@ -27,7 +27,9 @@ fn socket_path(runtime_dir: Option<String>) -> io::Result<PathBuf> {
                 "XDG_RUNTIME_DIR absent : le canal local ne peut pas être créé.",
             )
         })?;
-    Ok(Path::new(&base).join(DIR).join(SOCKET))
+    Ok(Path::new(&base)
+        .join(DIR)
+        .join(format!("{SOCKET}{instance}.sock")))
 }
 
 fn runtime_dir() -> Option<String> {
@@ -69,7 +71,7 @@ pub struct Listener {
 
 impl Listener {
     pub fn bind() -> io::Result<Self> {
-        Self::bind_at(socket_path(runtime_dir())?)
+        Self::bind_at(socket_path(runtime_dir(), &super::instance())?)
     }
 
     fn bind_at(path: PathBuf) -> io::Result<Self> {
@@ -104,7 +106,7 @@ impl Drop for Listener {
 }
 
 pub async fn connect() -> io::Result<ClientStream> {
-    connect_at(&socket_path(runtime_dir())?).await
+    connect_at(&socket_path(runtime_dir(), &super::instance())?).await
 }
 
 async fn connect_at(path: &Path) -> io::Result<ClientStream> {
@@ -128,11 +130,15 @@ mod tests {
     #[test]
     fn the_socket_lives_under_xdg_runtime_dir() {
         assert_eq!(
-            socket_path(Some("/run/user/1000".into())).unwrap(),
+            socket_path(Some("/run/user/1000".into()), "").unwrap(),
             PathBuf::from("/run/user/1000/atlas-vps/mcp.sock")
         );
-        assert!(socket_path(None).is_err());
-        assert!(socket_path(Some("relatif".into())).is_err());
+        assert_eq!(
+            socket_path(Some("/run/user/1000".into()), "-e2e").unwrap(),
+            PathBuf::from("/run/user/1000/atlas-vps/mcp-e2e.sock")
+        );
+        assert!(socket_path(None, "").is_err());
+        assert!(socket_path(Some("relatif".into()), "").is_err());
     }
 
     #[tokio::test]

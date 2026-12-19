@@ -892,6 +892,7 @@ mcp_journal_clear(): void                               // après GO / NO GO dan
 - **Linux** : socket Unix `$XDG_RUNTIME_DIR/atlas-vps/mcp.sock`, dossier en `0700`, socket en `0600`. Sans `XDG_RUNTIME_DIR`, le canal n'est pas ouvert (`unavailable`). Les deux côtés vérifient l'UID de l'autre (`SO_PEERCRED`). Une socket existante qui répond appartient à une autre instance (`unavailable`) ; une socket qui ne répond pas est un reste et est remplacée.
 - Canal déjà pris (autre fenêtre d'Atlas) ou impossible à ouvrir : état `unavailable` avec le message, l'accès reste activé ; `mcp_retry` retente.
 - 8 relais reliés au plus ; au-delà, la connexion est refusée.
+- Variable d'environnement `ATLAS_MCP_INSTANCE` (`[a-z0-9-]{1,32}`, ignorée sinon), lue par Atlas et par le relais : suffixe du canal (`…-<SID>-<instance>`, `mcp-<instance>.sock`). Les tests E2E l'utilisent pour ne jamais rencontrer un Atlas ouvert sur le poste.
 
 ### Protocole entre le relais et Atlas
 

@@ -25,8 +25,8 @@ use super::IN_USE;
 pub type ClientStream = NamedPipeClient;
 pub type ServerStream = NamedPipeServer;
 
-fn pipe_name(sid: &str) -> String {
-    format!(r"\\.\pipe\atlas-vps-mcp-{sid}")
+fn pipe_name(sid: &str, instance: &str) -> String {
+    format!(r"\\.\pipe\atlas-vps-mcp-{sid}{instance}")
 }
 
 /// SID du compte qui exécute le processus, sous forme texte (`S-1-5-…`).
@@ -118,7 +118,7 @@ impl Listener {
     pub fn bind() -> io::Result<Self> {
         let sid = current_sid()?;
         let descriptor = OwnerOnly::new(&sid)?;
-        let name = pipe_name(&sid);
+        let name = pipe_name(&sid, &super::instance());
         let next = create(&name, &descriptor, true).map_err(|error| {
             if error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) {
                 io::Error::new(io::ErrorKind::AddrInUse, IN_USE)
@@ -163,7 +163,7 @@ fn create(name: &str, descriptor: &OwnerOnly, first: bool) -> io::Result<NamedPi
 /// Connexion au tube du compte, après vérification de son propriétaire.
 pub async fn connect() -> io::Result<ClientStream> {
     let sid = current_sid()?;
-    let name = pipe_name(&sid);
+    let name = pipe_name(&sid, &super::instance());
     let mut tries = 0;
     let client = loop {
         match ClientOptions::new().open(&name) {
@@ -217,7 +217,14 @@ mod tests {
     fn the_account_sid_names_the_pipe() {
         let sid = current_sid().unwrap();
         assert!(sid.starts_with("S-1-"));
-        assert_eq!(pipe_name(&sid), format!(r"\\.\pipe\atlas-vps-mcp-{sid}"));
+        assert_eq!(
+            pipe_name(&sid, ""),
+            format!(r"\\.\pipe\atlas-vps-mcp-{sid}")
+        );
+        assert_eq!(
+            pipe_name(&sid, "-e2e"),
+            format!(r"\\.\pipe\atlas-vps-mcp-{sid}-e2e")
+        );
     }
 
     // Tube réel du compte : un seul test l'ouvre, pour ne pas croiser une

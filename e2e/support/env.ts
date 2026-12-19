@@ -25,6 +25,19 @@ export const APP_BINARY = path.join(
   process.platform === "win32" ? "atlas-vps.exe" : "atlas-vps",
 );
 
+/** Relais `atlas-mcp`, construit avec l'application de test (`scripts/build.ts`). */
+export const RELAY_BINARY = path.join(
+  APP_TARGET_DIR,
+  "debug",
+  process.platform === "win32" ? "atlas-mcp.exe" : "atlas-mcp",
+);
+
+/**
+ * Canal local de l'accès pour Claude propre aux tests (`ATLAS_MCP_INSTANCE`) :
+ * jamais celui d'un Atlas ouvert sur le poste.
+ */
+export const MCP_INSTANCE = { variable: "ATLAS_MCP_INSTANCE", value: "e2e" };
+
 /** `app_config_dir()` de Tauri pour l'identifiant de test. */
 export const APP_CONFIG_DIR =
   process.platform === "win32"
