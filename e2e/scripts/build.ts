@@ -90,8 +90,18 @@ const result = spawnSync(
     env: { ...process.env, CARGO_TARGET_DIR: APP_TARGET_DIR },
   },
 );
-if (result.status === 0) {
+// Relais atlas-mcp à côté du binaire de test : les specs le lancent et
+// l'écran Claude le trouve comme dans une installation.
+const relay =
+  result.status === 0
+    ? spawnSync("cargo", ["build", "-p", "atlas-mcp"], {
+        cwd: path.join(REPO_DIR, "src-tauri"),
+        stdio: "inherit",
+        env: { ...process.env, CARGO_TARGET_DIR: APP_TARGET_DIR },
+      })
+    : result;
+if (relay.status === 0) {
   fs.mkdirSync(CACHE_DIR, { recursive: true });
   fs.writeFileSync(STAMP, print);
 }
-process.exit(result.status ?? 1);
+process.exit(relay.status ?? 1);

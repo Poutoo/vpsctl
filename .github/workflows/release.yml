@@ -99,4 +99,4 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseDraft: true
           uploadUpdaterJson: false
-          args: --bundles ${{ matrix.bundles }}
+          args: --bundles ${{ matrix.bundles }} --config src-tauri/tauri.bundle.conf.json

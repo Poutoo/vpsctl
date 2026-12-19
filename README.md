@@ -102,7 +102,7 @@ Tauri 2 (Rust) et Vue 3 (TypeScript). Prérequis : Node 24, Rust (version figée
 ```sh
 npm ci
 npm run tauri dev      # application en développement
-npm run tauri build    # installateurs (src-tauri/target/release/bundle/)
+npm run bundle         # installateurs, relais atlas-mcp compris (src-tauri/target/release/bundle/)
 ```
 
 Documentation du projet dans [docs/](docs/), à commencer par [docs/03-architecture.md](docs/03-architecture.md). Les icônes se régénèrent depuis `src/assets/logo/` avec `npm run icons`.

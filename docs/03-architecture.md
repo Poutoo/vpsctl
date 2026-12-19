@@ -513,7 +513,7 @@ Définie dans `tauri.conf.json` (`app.security.csp`) : tout vient de l'applicati
 
 ## Packaging
 
-Installateurs produits par `npm run tauri build` (`bundle.targets`) : NSIS sous Windows, .deb et AppImage sous Linux. Publication par `.github/workflows/release.yml` (voir README).
+Installateurs produits par `npm run bundle` (`bundle.targets`) : NSIS sous Windows, .deb et AppImage sous Linux. Publication par `.github/workflows/release.yml` (voir README).
 
 | | Valeur | Où |
 |---|---|---|
@@ -526,6 +526,6 @@ Installateurs produits par `npm run tauri build` (`bundle.targets`) : NSIS sous 
 - Sous Linux, la fenêtre est rattachée à son entrée de menu par le nom de l'exécutable (GTK sans identifiant d'application, `StartupWMClass=atlas-vps`).
 - NSIS : installation pour l'utilisateur courant (`%LOCALAPPDATA%\Atlas`), en français, icône de l'installateur et du désinstalleur `icons/icon.ico`.
 - .deb : Tauri déclare `libwebkit2gtk-4.1-0` et `libgtk-3-0` ; `libdbus-1-3` (lié par `tao`) est ajouté. `gnome-keyring | org.freedesktop.secrets` est recommandé : sans service Secret Service, la passphrase ne peut pas être mémorisée.
-- `atlas-mcp` est livré à côté de l'exécutable (`bundle.externalBin`) : `npm run build:mcp` le compile en release et le copie dans `src-tauri/binaries/` sous le nom suffixé de la cible attendu par Tauri, avant `tauri build` (et dans le workflow de publication).
+- `atlas-mcp` est livré à côté de l'exécutable (`bundle.externalBin`) : `npm run build:mcp` le compile en release et le copie dans `src-tauri/binaries/` sous le nom suffixé de la cible attendu par Tauri. `bundle.externalBin` n'est déclaré que dans `src-tauri/tauri.bundle.conf.json`, fusionné par `npm run bundle` et par le workflow de publication : tauri-build exige le binaire à chaque compilation, ce qui casserait `cargo test` et `tauri dev`. En développement, `cargo build -p atlas-mcp` le place à côté de `atlas-vps` dans `target/debug/`.
 - Icônes : `npm run icons` (voir `scripts/icons.js`) ; l'entrée 16 × 16 du .ico et `16x16.png` viennent de `atlas-icone-16.svg`. Le .deb installe les PNG de `bundle.icon` dans `hicolor/<taille>/apps/atlas-vps.png` ; `icon.png` (512 px) y figure car Tauri range `128x128@2x.png` dans `256x256@2`, dossier que les thèmes d'icônes ne lisent pas.
 - Profil `release` : `opt-level = 3`, LTO, une seule unité de compilation, symboles retirés ; pas de `panic = "abort"` (une panique n'arrête que sa tâche).

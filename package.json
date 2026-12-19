@@ -8,6 +8,8 @@
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
+    "bundle": "tauri build --config src-tauri/tauri.bundle.conf.json",
+    "build:mcp": "node scripts/build-mcp.js",
     "typecheck": "vue-tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
