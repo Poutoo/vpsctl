@@ -150,19 +150,18 @@ mod tests {
         let socket_mode = fs::metadata(&path).unwrap().mode() & 0o777;
         assert_eq!((dir_mode, socket_mode), (0o700, 0o600));
 
+        let mut client = connect_at(&path).await.unwrap();
+        let mut server = listener.accept().await.unwrap();
+        client.write_all(&[7]).await.unwrap();
+        let mut byte = [0u8; 1];
+        server.read_exact(&mut byte).await.unwrap();
+        assert_eq!(byte[0], 7);
+
+        // Après l'échange : la sonde de `bind_at` resterait sinon la première
+        // connexion acceptée.
         let second = Listener::bind_at(path.clone()).err().unwrap();
         assert_eq!(second.kind(), io::ErrorKind::AddrInUse);
-
-        let accept = tokio::spawn(async move {
-            let mut server = listener.accept().await.unwrap();
-            let mut byte = [0u8; 1];
-            server.read_exact(&mut byte).await.unwrap();
-            drop(listener);
-            byte[0]
-        });
-        let mut client = connect_at(&path).await.unwrap();
-        client.write_all(&[7]).await.unwrap();
-        assert_eq!(accept.await.unwrap(), 7);
+        drop(listener);
 
         // Socket restée après un arrêt brutal : remplacée.
         let stale = std::os::unix::net::UnixListener::bind(&path).unwrap();
