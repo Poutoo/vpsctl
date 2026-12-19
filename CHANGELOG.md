@@ -12,6 +12,10 @@ Catégories : Ajouté, Modifié, Corrigé, Retiré, Sécurité.
 
 ## [Non publié]
 
+## [1.6.0] - 2026-12-19
+
+Dépôt de fichiers et de dossiers (jalon 14) et accès pour Claude en lecture (jalon 15).
+
 ### Ajouté
 
 - Dépôt de fichiers et de dossiers sur l'écran Fichiers : glisser depuis l'explorateur du système vers le dossier affiché ou sur la ligne d'un sous-dossier. Au survol, la cible est annoncée, ou refusée avec son propriétaire et ses droits si elle n'est pas inscriptible.
@@ -109,7 +113,8 @@ Première version publiée, installable sous Windows et Linux.
 - Politique de sécurité du contenu stricte et permissions de l'application réduites à ce qui est utilisé.
 - Aucune commande avec `sudo` ; valeurs envoyées au serveur validées puis échappées ; opérations sur les fichiers uniquement par SFTP.
 
-[Non publié]: https://github.com/Poutoo/vpsctl/compare/v1.4.0...HEAD
+[Non publié]: https://github.com/Poutoo/vpsctl/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/Poutoo/vpsctl/compare/v1.4.0...v1.6.0
 [1.4.0]: https://github.com/Poutoo/vpsctl/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Poutoo/vpsctl/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Poutoo/vpsctl/compare/v1.1.0...v1.2.0
