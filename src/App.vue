@@ -12,6 +12,7 @@ import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 import ToastHost from "./components/ui/ToastHost.vue";
 import { useScriptGuards } from "./composables/useScriptGuards";
 import { useConnectionStore } from "./stores/connection";
+import { useMcpStore } from "./stores/mcp";
 import { usePreferencesStore } from "./stores/preferences";
 import { useProfilesStore } from "./stores/profiles";
 
@@ -23,6 +24,8 @@ const { confirmLeave } = useScriptGuards();
 
 void profiles.ensureLoaded().catch(() => undefined);
 void usePreferencesStore().load();
+// Accès pour Claude : statut lu dès le lancement pour le repère de la barre d'état.
+void useMcpStore().initialize();
 
 // Fermeture de l'application pendant un script : GO / NO GO, il sera
 // interrompu. Sinon, la fenêtre se ferme directement.

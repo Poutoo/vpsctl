@@ -62,8 +62,9 @@ export const router = createRouter({
       meta: { requiresConnection: true, fullBleed: true },
     },
     {
-      // `/settings` : profils ; `/settings/preferences` : préférences.
-      path: "/settings/:tab(preferences)?",
+      // `/settings` : profils ; `/settings/preferences` : préférences ;
+      // `/settings/claude` : accès pour Claude (`#journal` : vue sur le journal).
+      path: "/settings/:tab(preferences|claude)?",
       name: "settings",
       // Accessible sans connexion : profils et préférences sont des données
       // locales, les profils nécessaires pour établir la première liaison.

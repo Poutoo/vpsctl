@@ -43,7 +43,8 @@ export type AppIconName =
   | "chevron-down"
   | "chevron-right"
   | "folder-missing"
-  | "forget";
+  | "forget"
+  | "remove";
 
 defineProps<{
   name: AppIconName;
@@ -229,6 +230,11 @@ defineProps<{
     <g v-else-if="name === 'forget'">
       <circle cx="8" cy="8" r="5.5" />
       <path d="M6 6l4 4M10 6l-4 4" />
+    </g>
+    <!-- Retirer d'une liste (dossier accessible). -->
+    <g v-else-if="name === 'remove'">
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M5.5 8h5" />
     </g>
     <!-- Signal perdu : antenne barrée. -->
     <g v-else>

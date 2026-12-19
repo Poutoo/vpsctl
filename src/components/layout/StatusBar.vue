@@ -1,9 +1,13 @@
 <script setup lang="ts">
-/** Barre d'état : système du serveur pendant une liaison, version de l'application. */
+/**
+ * Barre d'état : système du serveur pendant une liaison, repère « Claude
+ * connecté », version de l'application.
+ */
 import { computed, onMounted, ref } from "vue";
 import { appVersion } from "../../api/app";
 import { serverSummary } from "../../serverSummary";
 import { useConnectionStore } from "../../stores/connection";
+import ClaudeIndicator from "./ClaudeIndicator.vue";
 
 const connection = useConnectionStore();
 const version = ref<string | null>(null);
@@ -31,7 +35,10 @@ const summary = computed(() => {
         Empreintes mémorisées dans les profils · connexion par clé uniquement
       </template>
     </span>
-    <span v-if="version">Atlas {{ version }}</span>
+    <span class="end">
+      <ClaudeIndicator />
+      <span v-if="version">Atlas {{ version }}</span>
+    </span>
   </footer>
 </template>
 
@@ -48,6 +55,13 @@ const summary = computed(() => {
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   white-space: nowrap;
+}
+
+.end {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--sp-2);
 }
 
 .summary {

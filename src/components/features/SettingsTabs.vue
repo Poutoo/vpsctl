@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/** Sélecteur d'onglet des Réglages (planche VI) : Profils ou Préférences. */
-defineProps<{ current: "profiles" | "preferences" }>();
+/** Sélecteur d'onglet des Réglages (planches VI et IX) : Profils, Préférences, Claude. */
+defineProps<{ current: "profiles" | "preferences" | "claude" }>();
 </script>
 
 <template>
@@ -18,6 +18,13 @@ defineProps<{ current: "profiles" | "preferences" }>();
       :aria-current="current === 'preferences' ? 'page' : undefined"
     >
       Préférences
+    </RouterLink>
+    <RouterLink
+      class="tab"
+      :to="{ name: 'settings', params: { tab: 'claude' } }"
+      :aria-current="current === 'claude' ? 'page' : undefined"
+    >
+      Claude
     </RouterLink>
   </nav>
 </template>
