@@ -1,6 +1,6 @@
 # Tests manuels du jalon 15 : fondations de l'accès pour Claude
 
-À dérouler sur Windows puis sur Linux, avec un build local (`npm run tauri build`) installé, sauf mention contraire. Chaque test indique l'action et le résultat attendu ; cocher au fur et à mesure.
+À dérouler sur Windows puis sur Linux, avec un build local (`npm run bundle`) installé, sauf mention contraire. Chaque test indique l'action et le résultat attendu ; cocher au fur et à mesure.
 
 Maquettes de référence : `docs/design/planche IX/` (1280 et 1024 px ; source « Atlas Celeste - Planche IX Claude »). Règles : `docs/04-contrat-commandes.md`, « Accès pour Claude (MCP) ».
 
@@ -65,7 +65,7 @@ Les tests E2E (`e2e/specs/jalon-15/`) automatisent ces cas sous Windows, contre 
 
 - [ ] Repère `CLAUDE CONNECTÉ` présent tant qu'un relais est relié, retiré quand le dernier se ferme (fermer Claude Code).
 - [ ] Infobulle : une ligne par client avec l'heure de connexion ; clic : Réglages › Claude.
-- [ ] 1024 px : forme courte `CLAUDE · 2`, infobulle complète.
+- [ ] 1024 px : libellé complet `CLAUDE CONNECTÉ · 2` (choix de la planche IX), dans la fenêtre, infobulle complète.
 
 ## 9. Journal
 

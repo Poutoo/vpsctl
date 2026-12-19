@@ -58,7 +58,10 @@ liées au code modifié :
   (`src-tauri/src/resources/`, `src/stores/resources.ts`), jalon 14 pour le
   dépôt et le panneau des transferts (`src-tauri/src/sftp/drop/`,
   `src-tauri/src/sftp/transfer.rs`, `src/stores/drop.ts`,
-  `src/stores/transfers.ts`, `src/components/features/TransferPanel.vue`) ;
+  `src/stores/transfers.ts`, `src/components/features/TransferPanel.vue`),
+  jalon 15 pour l'accès pour Claude (`src-tauri/src/mcp/`, `src-tauri/mcp/`,
+  `src/stores/mcp.ts`, `src/components/features/Mcp*.vue`,
+  `src/components/layout/ClaudeIndicator.vue`) ;
 - toute spec modifiée.
 
 Code sans spec E2E (parties des jalons 1 à 10 non citées ci-dessus) : rien à
